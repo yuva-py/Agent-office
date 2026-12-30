@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "agent-office",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  // The Worker answers /auth/* only. Everything else is the built page,
+  // including /auth/callback, where the page picks up GitHub's answer.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/auth/*", "!/auth/callback"]
+  },
+  // The client ID is public. The secret is set in the Cloudflare dashboard.
+  "vars": { "GITHUB_CLIENT_ID": "Iv23liAbFxB2Gi3Mt1fy" },
+  "secrets": { "required": ["GITHUB_CLIENT_SECRET"] },
+  "durable_objects": {
+    "bindings": [{ "name": "STATES", "class_name": "OneTimeState" }]
+  },
+  "exports": {
+    "OneTimeState": { "type": "durable-object", "storage": "sqlite" }
+  },
+  // Off on purpose: sign-in requests stay out of the logs
+  "observability": { "enabled": false }
+}
