@@ -154,7 +154,10 @@ describe('listRepositories', () => {
     ['an empty name', repositoryPage(['']), 502, 'failed'],
     ['a blank name', repositoryPage([' / ']), 502, 'failed'],
     ['a name without its owner', repositoryPage(['office']), 502, 'failed'],
-    ['a name that climbs a path', repositoryPage(['mira/..']), 502, 'failed'],
+    ['the name ./office', repositoryPage(['./office']), 502, 'failed'],
+    ['the name ../office', repositoryPage(['../office']), 502, 'failed'],
+    ['the name mira/.', repositoryPage(['mira/.']), 502, 'failed'],
+    ['the name mira/..', repositoryPage(['mira/..']), 502, 'failed'],
     ['a repeated name', repositoryPage(['a/b', 'a/b']), 502, 'failed'],
   ])('tells the page about %s', async (_name, answer, status, error) => {
     const result = await list((path) =>
@@ -205,5 +208,16 @@ describe('listRepositories', () => {
     });
     expect(status).toBe(502);
     expect(body).toEqual({ error: 'failed' });
+  });
+
+  it('accepts every form of name that GitHub allows', async () => {
+    const names = ['mira/.github', 'a-b/c.d_e-f', 'dev_corp/..x', '0x/1'];
+    const { status, body } = await list((path) =>
+      path === INSTALLATIONS
+        ? installationPage([installation(1)])
+        : repositoryPage(names),
+    );
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ installations: [{ repositories: names }] });
   });
 });

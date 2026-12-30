@@ -46,8 +46,8 @@ async function problemFor(response: Response): Promise<Problem> {
   return limited ? 'failed' : 'revoked';
 }
 
-// The owner, a slash and the name. "." and ".." would change a later URL.
-const FULL_NAME = /^[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/;
+// Owners have no dots. A name may, but "." and ".." would change a later URL.
+const FULL_NAME = /^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/;
 
 /**
  * Reads whole lists as one user, within one shared request budget. A list

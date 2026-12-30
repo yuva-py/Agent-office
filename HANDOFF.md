@@ -12,7 +12,7 @@ Branch `task/T-006-repo-picker`, built from plan p1 after Astra's PLAN OK. Next:
 - **Picker**: `deriveRepoPicker` decides everything shown; `src/source/repositories.ts` keeps the list and choice in memory and ignores answers from older checks; `src/ui/repoPicker.ts` only draws.
 - **The choice does nothing yet.** Live still reads the repo in `office.config.json` until T-007, and saving the choice is T-012. The page says so.
 - **App link**: `appSlug` in `office.config.json` is `cubicle-exe`. Change it if the GitHub App is renamed.
-- **Verified**: 166 tests pass (27 acceptance, 139 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium through every picker state with a stand-in for the Worker.
+- **Verified**: 170 tests pass (27 acceptance, 143 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium through every picker state with a stand-in for the Worker.
 - **Not verified yet**: install, adjust, suspend and revoke with the real GitHub, which needs the deployed Worker. That check also confirms that GitHub's real totals match its lists.
 - **The Cloudflare check fails on this branch, not in the code**: the build passes, then `wrangler preview` stops because `wrangler.jsonc` has no `previews` block. Deploys from `main` use another command.
 
@@ -105,7 +105,7 @@ Merged in PR #1.
 
 ```bash
 npm install
-npm test        # 166 tests, no network
+npm test        # 170 tests, no network
 npm run build   # both type checks, then vite build
 ```
 
