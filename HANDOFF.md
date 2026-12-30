@@ -31,7 +31,7 @@ Merged in PR #4.
 - **App link**: `appSlug` in `office.config.json` is `cubicle-exe`. Change it if the GitHub App is renamed.
 - **Verified**: 170 tests pass (27 acceptance, 143 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium through every picker state with a stand-in for the Worker.
 - **Not verified yet**: install, adjust, suspend and revoke with the real GitHub, which needs the deployed Worker. That check also confirms that GitHub's real totals match its lists.
-- **Cloudflare preview builds are off**, because `wrangler.jsonc` has no `previews` block. Only `main` builds.
+- **The Cloudflare check fails on task branches while preview builds are on**: the build passes, then `wrangler preview` stops because `wrangler.jsonc` has no `previews` block. Live counts that as a failed check. Deploys from `main` use another command.
 
 ---
 
