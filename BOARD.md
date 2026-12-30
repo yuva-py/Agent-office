@@ -12,7 +12,8 @@
   "branch": "task/T-004-last-commit",
   "pr": 2,
   "doneWhen": "No commits shows \"No commits yet\"; a first multiline commit shows its first line, short SHA and age.",
-  "blocker": null
+  "blocker": null,
+  "lessonRecorded": true
 }
 ```
 
