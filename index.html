@@ -19,7 +19,7 @@
         </div>
       </div>
 
-      <div class="controls">
+      <div id="office-controls" class="controls" hidden>
         <div class="control-group">
           <label for="fixture-select">Sample state</label>
           <select id="fixture-select" name="fixture"></select>
@@ -36,10 +36,23 @@
         <span id="refresh-meta" class="status-pill status-pill--ok"></span>
 
         <p id="rate-limit-note" class="section-hint" hidden></p>
+
+        <span id="signed-in-as" class="section-hint"></span>
+
+        <button id="sign-out" type="button" class="btn-secondary">
+          Sign out
+        </button>
       </div>
     </header>
 
-    <main class="page-main">
+    <main id="gate" class="gate">
+      <p id="gate-message" role="status">Checking your sign-in…</p>
+      <a id="sign-in" class="gate-link" href="/auth/login" hidden>
+        Sign in with GitHub
+      </a>
+    </main>
+
+    <main id="office" class="page-main" hidden>
       <div id="stale-banner" class="stale-banner" role="alert" hidden></div>
 
       <div class="workspace-grid">
