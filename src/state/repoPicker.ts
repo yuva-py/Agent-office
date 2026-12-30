@@ -21,7 +21,7 @@ export interface RepoPickerView {
 }
 
 const LIVE_NOTICE =
-  'Your choice lasts until this page closes. Live still reads the repository in office.config.json until T-007.';
+  'Live, under Sample state, shows the repository you choose here. Your choice lasts until this page closes.';
 
 const ERROR_MESSAGES = {
   'signed-out': 'Your sign-in has ended. Sign in again to see repositories.',

@@ -57,14 +57,14 @@ describe('deriveRepoPicker', () => {
     expect(view.links.map(({ url }) => url)).toEqual([installUrl]);
   });
 
-  it('says that the choice is temporary and what Live still reads', () => {
+  it('says that Live follows the choice and that the choice is temporary', () => {
     const { message } = deriveRepoPicker(
       { installations: [usable] },
       null,
       'test-office',
     );
     expect(message).toMatch(/until this page closes/);
-    expect(message).toMatch(/Live still reads .*office\.config\.json until T-007/);
+    expect(message).toMatch(/Live.* shows the repository you choose/);
   });
 
   it.each([

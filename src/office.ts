@@ -1,6 +1,6 @@
 import officeConfig from '../office.config.json';
 import { createOfficeRoom } from './room/createOfficeGame';
-import { createGitHubSource } from './source/github';
+import { createLive } from './source/live';
 import { createRepoSource } from './source/repositories';
 import { FIXTURES, getFixtureById } from './state/fixtures';
 import type { DeskId, OfficeState } from './state/types';
@@ -11,6 +11,9 @@ import {
   renderTextView,
 } from './ui/officePanel';
 import { mountRepoPicker } from './ui/repoPicker';
+
+// Held from the start, so an answer that arrives late still finds this page
+const { document, window } = globalThis;
 
 const fixtureSelect = document.getElementById(
   'fixture-select',
@@ -50,12 +53,12 @@ for (const fixture of FIXTURES) {
   fixtureSelect.append(option);
 }
 
-// One public repository, read without a token and only when asked
+// The repository chosen in the picker, read through the Worker when asked
 const LIVE_ID = 'live';
-const liveSource = createGitHubSource(officeConfig);
+const live = createLive(officeConfig);
 const liveOption = document.createElement('option');
 liveOption.value = LIVE_ID;
-liveOption.textContent = liveSource.current().label;
+liveOption.textContent = live.current().label;
 fixtureSelect.append(liveOption);
 
 const reducedMotionQuery = window.matchMedia(
@@ -64,8 +67,6 @@ const reducedMotionQuery = window.matchMedia(
 
 let currentFixtureId = FIXTURES[0]!.id;
 let selectedDeskId: DeskId = 'builder';
-let liveRefreshing = false;
-let liveRequested = false;
 let motionPausedByUser = reducedMotionQuery.matches;
 
 function isLive(): boolean {
@@ -73,7 +74,7 @@ function isLive(): boolean {
 }
 
 function currentState(): OfficeState {
-  return isLive() ? liveSource.current() : getFixtureById(currentFixtureId);
+  return isLive() ? live.current() : getFixtureById(currentFixtureId);
 }
 
 function isMotionReduced(): boolean {
@@ -110,23 +111,28 @@ const roomController = createOfficeRoom({
 });
 
 function renderLiveControls(): void {
-  refreshBtn.hidden = !isLive();
-  rateLimitNoteEl.hidden = !isLive();
+  refreshBtn.hidden = !isLive() || !live.hasRepository();
+  rateLimitNoteEl.hidden = refreshBtn.hidden;
   // aria-disabled keeps keyboard focus on the button while a refresh runs
-  refreshBtn.setAttribute('aria-disabled', String(liveRefreshing));
-  refreshBtn.textContent = liveRefreshing ? 'Refreshing…' : 'Refresh';
-  const limit = liveSource.rateLimit();
+  refreshBtn.setAttribute('aria-disabled', String(live.isRefreshing()));
+  refreshBtn.textContent = live.isRefreshing() ? 'Refreshing…' : 'Refresh';
+  const limit = live.rateLimit();
   rateLimitNoteEl.textContent = limit
-    ? `GitHub rate limit: ${limit.remaining} of ${limit.limit} requests left, resets ${formatUtcTime(limit.resetAt)}. One refresh uses several.`
-    : 'GitHub allows 60 requests an hour without a token. One refresh uses several.';
+    ? `GitHub rate limit: ${limit.remaining} of ${limit.limit} requests left, resets ${formatUtcTime(limit.resetAt)}. A refresh can use over a hundred.`
+    : 'GitHub normally allows you 5,000 requests an hour. A refresh can use over a hundred.';
 }
 
 function renderStatus(): void {
   const view = currentView;
-  const loadingFirst = isLive() && liveRefreshing && !view.lastVerifiedIso;
-  staleBannerEl.hidden = !view.stale || loadingFirst;
+  const loadingFirst =
+    isLive() && live.isRefreshing() && !view.lastVerifiedIso;
+  const nothingChosen = isLive() && !live.hasRepository();
+  staleBannerEl.hidden = !view.stale || loadingFirst || nothingChosen;
   staleBannerEl.textContent = '';
-  if (loadingFirst) {
+  if (nothingChosen) {
+    refreshMetaEl.textContent = 'No repository chosen';
+    refreshMetaEl.className = 'status-pill';
+  } else if (loadingFirst) {
     refreshMetaEl.textContent = 'Reading GitHub…';
     refreshMetaEl.className = 'status-pill';
   } else if (view.stale) {
@@ -190,6 +196,10 @@ function showCurrentState(): void {
 }
 
 function announceState(verb: string): void {
+  if (isLive() && !live.hasRepository()) {
+    announce(currentView.refreshError ?? '');
+    return;
+  }
   announce(
     `${verb} ${currentView.fixtureLabel}. ${
       currentView.stale
@@ -200,28 +210,40 @@ function announceState(verb: string): void {
 }
 
 async function refreshLive(): Promise<void> {
-  if (liveRefreshing) return;
-  liveRequested = true;
-  liveRefreshing = true;
+  if (!live.hasRepository() || live.isRefreshing()) return;
+  const refreshed = live.refresh();
   showCurrentState();
   announce('Reading GitHub.');
-  await liveSource.refresh();
-  liveRefreshing = false;
-  // The viewer may have switched to a fixture while GitHub was answering
-  if (isLive()) {
+  // The viewer may have switched to a fixture or to another repository
+  if ((await refreshed) && isLive()) {
     showCurrentState();
     announceState('Refreshed');
   }
 }
 
-fixtureSelect.addEventListener('change', () => {
-  currentFixtureId = fixtureSelect.value;
-  if (isLive() && !liveRequested) {
+function openLive(): void {
+  if (live.hasRepository() && !live.wasRequested()) {
     void refreshLive();
     return;
   }
   showCurrentState();
-  if (!(isLive() && liveRefreshing)) announceState('Loaded');
+  if (!live.isRefreshing()) announceState('Loaded');
+}
+
+function chooseRepository(fullName: string | null): void {
+  if (!live.choose(fullName)) return;
+  liveOption.textContent = live.current().label;
+  if (isLive()) openLive();
+}
+
+fixtureSelect.addEventListener('change', () => {
+  currentFixtureId = fixtureSelect.value;
+  if (isLive()) {
+    openLive();
+    return;
+  }
+  showCurrentState();
+  announceState('Loaded');
 });
 
 refreshBtn.addEventListener('click', () => void refreshLive());
@@ -245,5 +267,9 @@ updateMotionButton();
 renderAll();
 
 mountRepoPicker(document, (show) =>
-  createRepoSource(officeConfig.appSlug, show),
+  createRepoSource(officeConfig.appSlug, (view) => {
+    show(view);
+    // Null means the list is being checked, so the choice is still open
+    if (view) chooseRepository(view.selected);
+  }),
 );

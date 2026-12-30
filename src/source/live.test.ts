@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { deriveOfficeView } from '../state/view';
+import base from './__fixtures__/base.json';
+import { createLive } from './live';
+
+const CONFIG = { mailboxBranch: 'office/mailbox', expectedChecks: ['Unit tests'] };
+const fixtures: Record<string, { body: unknown }> = base;
+
+/** Answers like the Worker. Reads of a held repository wait for release(). */
+function setup() {
+  const reads: string[] = [];
+  const held = new Map<string, Promise<void>>();
+  const live = createLive(CONFIG, {
+    fetch: async (input) => {
+      const [, repo, path] = /^\/auth\/repos\/([^/]+\/[^/]+)(.*)$/.exec(
+        String(input),
+      )!;
+      reads.push(repo!);
+      await held.get(repo!);
+      const hit = fixtures[path!];
+      if (!hit) return new Response(null, { status: 404 });
+      return typeof hit.body === 'string'
+        ? new Response(hit.body)
+        : Response.json(hit.body);
+    },
+  });
+  const hold = (repo: string) => {
+    let release = () => {};
+    held.set(repo, new Promise((resolve) => (release = resolve)));
+    return () => release();
+  };
+  return { live, reads, hold };
+}
+
+describe('createLive', () => {
+  it('asks for a repository and reads nothing until one is chosen', async () => {
+    const { live, reads } = setup();
+    expect(await live.refresh()).toBe(false);
+    expect(live.hasRepository()).toBe(false);
+    const view = deriveOfficeView(live.current());
+    expect(view.refreshError).toMatch(/Choose a repository/);
+    expect(view.readyToInspect).toEqual([]);
+    expect(reads).toEqual([]);
+  });
+
+  it('starts empty after a switch and reads only the new repository', async () => {
+    const { live, reads } = setup();
+    live.choose('mira/office');
+    expect(await live.refresh()).toBe(true);
+    expect(live.current().tasks).toHaveLength(1);
+
+    expect(live.choose('studio/office')).toBe(true);
+    expect(live.wasRequested()).toBe(false);
+    expect(live.current()).toMatchObject({ repo: 'studio/office', tasks: [] });
+    reads.length = 0;
+    await live.refresh();
+    expect(new Set(reads)).toEqual(new Set(['studio/office']));
+  });
+
+  it('keeps what it read when the same repository is chosen again', async () => {
+    const { live } = setup();
+    live.choose('mira/office');
+    await live.refresh();
+    expect(live.choose('mira/office')).toBe(false);
+    expect(live.current().tasks).toHaveLength(1);
+  });
+
+  it('ignores a late answer for the previous repository', async () => {
+    const { live, hold } = setup();
+    const releaseOld = hold('mira/office');
+    const releaseNew = hold('studio/office');
+    live.choose('mira/office');
+    const old = live.refresh();
+    live.choose('studio/office');
+    const fresh = live.refresh();
+
+    releaseOld();
+    expect(await old).toBe(false);
+    expect(live.isRefreshing()).toBe(true);
+    expect(live.current()).toMatchObject({ repo: 'studio/office', tasks: [] });
+
+    releaseNew();
+    expect(await fresh).toBe(true);
+    expect(live.isRefreshing()).toBe(false);
+  });
+
+  it('drops everything when the choice is lost during a read', async () => {
+    const { live, hold } = setup();
+    const release = hold('mira/office');
+    live.choose('mira/office');
+    const read = live.refresh();
+    live.choose(null);
+    release();
+    expect(await read).toBe(false);
+    expect(live.current().tasks).toEqual([]);
+    expect(live.isRefreshing()).toBe(false);
+  });
+});

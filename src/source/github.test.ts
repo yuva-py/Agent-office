@@ -27,7 +27,7 @@ const CONFIG = {
   mailboxBranch: 'office/mailbox',
   expectedChecks: ['Unit tests', 'Acceptance tests'],
 };
-const PREFIX = 'https://api.github.com/repos/yuva-py/Agent-office';
+const PREFIX = '/auth/repos/yuva-py/Agent-office';
 
 function setup(overrides: Responses = {}) {
   let responses: Responses = { ...(base as Responses), ...overrides };
@@ -87,12 +87,13 @@ describe('GitHub source — one consistent snapshot', () => {
       '2026-12-29T09:58:00Z',
     );
 
-    // Read-only, anonymous, and never answered from the browser cache
-    for (const { init } of calls) {
+    // Only through the Worker, without a token here, and never from the cache
+    for (const { path, init } of calls) {
+      expect(base).toHaveProperty([path]);
       expect(init.method ?? 'GET').toBe('GET');
       expect(new Headers(init.headers).has('authorization')).toBe(false);
       expect(init.cache).toBe('no-store');
-      expect(init.credentials).toBe('omit');
+      expect(init.credentials).toBe('same-origin');
     }
   });
 
@@ -198,7 +199,7 @@ describe('GitHub source — one consistent snapshot', () => {
     expect((await source.refresh()).refresh.status).toBe('ok');
   });
 
-  it('keeps the last verified time through a 403 rate limit, backs off, then recovers', async () => {
+  it('keeps the last verified time through a rate limit, backs off, then recovers', async () => {
     const { source, view, play, calls } = setup();
     expect((await view()).readyToInspect).toHaveLength(1);
 
@@ -214,7 +215,7 @@ describe('GitHub source — one consistent snapshot', () => {
     expect(limited.refreshError).toBe(
       'GitHub rate limit reached. Try again after 11:10 UTC.',
     );
-    expect(source.rateLimit()).toMatchObject({ limit: 60, remaining: 0 });
+    expect(source.rateLimit()).toMatchObject({ limit: 5000, remaining: 0 });
 
     // No requests at all until GitHub's reset time
     play({}, '2026-12-29T11:00:00Z');
@@ -225,6 +226,23 @@ describe('GitHub source — one consistent snapshot', () => {
     const recovered = await view();
     expect(recovered.lastVerifiedUtc).toBe('11:11 UTC');
     expect(recovered.readyToInspect).toHaveLength(1);
+  });
+
+  it.each([
+    [401, /sign-in has ended/],
+    [403, /can no longer be read/],
+  ])('forgets everything it read once the Worker answers %i', async (status, reason) => {
+    const { source, view, play, calls } = setup();
+    await view();
+    const refused = { status, body: { error: 'refused' } };
+    play({ '/git/ref/heads/office/mailbox': refused }, '2026-12-29T10:50:00Z');
+    expect((await view()).refreshError).toMatch(reason);
+    expect(source.current().tasks).toEqual([]);
+
+    // Files and commits that were kept in memory are read again
+    play({}, '2026-12-29T10:51:00Z');
+    expect((await view()).readyToInspect).toHaveLength(1);
+    expect(calls.map(({ path }) => path)).toContain(BOARD_PATH);
   });
 
   it('treats a partial refresh as unverified', async () => {

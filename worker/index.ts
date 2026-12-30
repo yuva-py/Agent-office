@@ -8,6 +8,7 @@ import {
   setCookie,
 } from './auth';
 import type { AuthDeps } from './auth';
+import { readForOffice } from './reads';
 import { listRepositories } from './repositories';
 import { createSession, deleteSession, openSession } from './session';
 
@@ -71,6 +72,9 @@ export default {
       if (pathname === '/auth/session') return currentSession(request, env);
       if (pathname === '/auth/repositories') {
         return listRepositories(request, env.GITHUB_CLIENT_SECRET);
+      }
+      if (pathname.startsWith('/auth/repos/')) {
+        return readForOffice(request, env.GITHUB_CLIENT_SECRET);
       }
       return reply({ error: 'failed' }, 404);
     }
