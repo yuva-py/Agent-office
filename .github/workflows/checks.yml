@@ -19,7 +19,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx vitest run src/
+      - run: npx vitest run src/ worker/
 
   acceptance:
     name: Acceptance tests
