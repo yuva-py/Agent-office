@@ -1,6 +1,6 @@
 # HANDOFF — Agent Office M1 (Read one project)
 
-Branch `m1-github-reader`, not merged. Next: Astra reviews, Yuvaraj publishes the mailbox (see below) and decides on the merge.
+Branch `m1-github-reader`, not merged. Next: Astra reviews, Yuvaraj decides on the merge.
 
 ## What was built in M1
 
@@ -42,11 +42,13 @@ Branch `m1-github-reader`, not merged. Next: Astra reviews, Yuvaraj publishes th
 - Bad or clashing records are flagged under the page title and kept out of the queues. JSON that cannot be parsed in `BOARD.md` fails the refresh.
 - `HANDOFF.md` is optional; its first line is shown under the page title.
 
-## Before live mode shows real data
+## Live mode: mailbox and CI
 
-- **`office/mailbox` does not exist on GitHub yet.** Until Yuvaraj publishes it, Live shows "Branch office/mailbox was not found" with the queues unavailable.
-- **`expectedChecks` in `office.config.json` is a guess** (`Unit tests`, `Acceptance tests`, taken from the fixtures). The repo has no CI, so nothing can become ready until checks with those exact names run.
-- The M1 line "one real PR matches GitHub" is therefore still open.
+- **Mailbox**: `office/mailbox` is published as a separate branch with `PROTOCOL.md`, `BOARD.md` (T-004 at `todo`), an empty `reviews/astra/` and `HANDOFF.md`.
+- **CI**: `.github/workflows/checks.yml` runs on push and pull request. Its two jobs, `Unit tests` (`src/`) and `Acceptance tests` (`tests/acceptance/`), match `expectedChecks` in `office.config.json`.
+- **`Acceptance tests` fails on purpose** with "No acceptance tests yet" until Astra adds `tests/acceptance/<task>/*.test.ts`.
+- **Known gap**: for a `todo` task the desk says the builder should start, but the spec has Astra write tests first. Moving the board stage to `tests` puts the task on Astra's desk.
+- The M1 line "one real PR matches GitHub" stays open until a board task has a PR.
 
 ## How to run
 
@@ -62,11 +64,11 @@ npm run dev
 - `npm test`: 40 passed (21 in `view.test.ts`, 19 in `github.test.ts`).
 - `npm run build`: succeeded; Vite still warns about Phaser's bundle size.
 - Production build driven in Chromium with the test responses: first load, live success, new push, 403 and both fixed bugs.
-- The JSON in `src/source/__fixtures__` was written by hand in the shape of GitHub's responses, because the repo has no PRs, checks or mailbox to record yet.
+- The JSON in `src/source/__fixtures__` was written by hand in the shape of GitHub's responses, because the repo had no PRs, checks or mailbox to record at the time.
 
 ## What's left
 
-- **M0**: run the T-004 loop for real, starting with the mailbox branch and CI.
+- **M0**: run the T-004 loop for real, starting with Astra's acceptance tests.
 - **M2**: judge the room on live data (both next actors named in ten seconds).
 - **M3**: stale-age threshold, accessibility audit, cleared art.
 
