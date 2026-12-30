@@ -63,7 +63,8 @@
   "branch": "task/T-007-authenticated-reads",
   "pr": 5,
   "doneWhen": "The Worker limits reads to authorized repos, rejects writes and revoked access, and uses GitHub’s authenticated quota with no anonymous fallback.",
-  "blocker": null
+  "blocker": null,
+  "lessonRecorded": true
 }
 ```
 
