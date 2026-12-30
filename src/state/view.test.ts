@@ -265,6 +265,7 @@ describe('deriveOfficeView — queue honesty & edge rules from SPEC-v0.4', () =>
       latestCommit: {
         sha: '11223344556677889900aabbccddeeff00112233',
         message: 'Validate required board fields',
+        author: 'Sam Okafor',
         at: '2026-12-30T09:00:00Z',
       },
       checks: [{ name: 'Unit tests', status: 'pass' }],

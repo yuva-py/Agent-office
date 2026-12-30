@@ -67,6 +67,7 @@
       "latestCommit": {
         "sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
         "message": "Format first line and short SHA for commit summary",
+        "author": "Claude Code",
         "at": "2026-12-30T09:58:00Z"
       },
       "checks": [
@@ -117,6 +118,7 @@
       "latestCommit": {
         "sha": "4e19a02bc8d71a6f30e2491b7c54e82190ab3003",
         "message": "Pad single-digit UTC hours and minutes",
+        "author": "Antigravity",
         "at": "2026-12-30T08:50:00Z"
       },
       "checks": [
