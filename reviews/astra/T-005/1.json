@@ -1,0 +1,11 @@
+{
+  "task": "T-005",
+  "sequence": 1,
+  "kind": "plan",
+  "verdict": "PLAN_CHANGES",
+  "planRevision": "p1",
+  "reviewer": "astra",
+  "publishedBy": "yuvaraj",
+  "at": "2026-12-30T11:47:08Z",
+  "note": "1. Session — OK. The encrypted HttpOnly cookie is compatible with the unchanged acceptance tests. 2. Reused state — CHANGES. GitHub’s single-use code does not prevent two different codes from using the same state. The acceptance test explicitly covers this. Cookie deletion alone cannot guarantee atomic consumption. 3. Page lock — OK. Anonymous reads until T-007 match the M2 scope. Required fix for p2: Make consumeState atomically consume each issued state once, using short-lived server-side storage. Add a unit test for concurrent requests with the same state and different codes, verifying that only one reaches GitHub. Keep the encrypted session cookie and all seven acceptance tests unchanged."
+}

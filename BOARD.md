@@ -24,7 +24,7 @@
   "id": "T-005",
   "title": "Require GitHub App sign-in",
   "owner": "builder",
-  "stage": "review",
+  "stage": "merged",
   "planRevision": "p2",
   "branch": "task/T-005-sign-in",
   "pr": 3,

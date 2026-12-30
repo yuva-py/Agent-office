@@ -1,0 +1,13 @@
+{
+  "task": "T-005",
+  "sequence": 3,
+  "kind": "code",
+  "verdict": "CHANGES",
+  "pr": 3,
+  "headSha": "96c61e5372d5975273c41dca1342dc3411d2a044",
+  "planRevision": "p2",
+  "reviewer": "astra",
+  "publishedBy": "yuvaraj",
+  "at": "2026-12-30T12:06:12Z",
+  "note": "All 100 tests pass, including the seven unchanged acceptance tests and the Durable Object concurrency test. The production build passes. One blocking issue: src/main.ts:24–43 relies on visibilitychange to detect logout elsewhere. I reproduced a case in Chromium where signing out in one window left a second visible window signed in and fully interactive. Required fix: Broadcast successful logout to all open office windows, lock them immediately, and add a regression test covering two simultaneously visible windows. The encrypted session cookie and atomic state consumption meet p2. Real GitHub sign-in remains unverified until deployment. Proposed lesson: Test logout across two simultaneously visible windows. A visibility change cannot be relied upon to propagate session changes."
+}
