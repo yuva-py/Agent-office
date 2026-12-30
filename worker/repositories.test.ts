@@ -21,6 +21,19 @@ const installation = (id: number, extra: object = {}) => ({
   ...extra,
 });
 
+/** One page of a GitHub list. The total covers every page. */
+const installationPage = (rows: unknown[], total = rows.length) =>
+  Response.json({ total_count: total, installations: rows });
+
+const repositoryPage = (names: unknown[], total = names.length, headers = {}) =>
+  Response.json(
+    {
+      total_count: total,
+      repositories: names.map((full_name) => ({ full_name })),
+    },
+    { headers },
+  );
+
 /** Answers every GitHub request, and reports what the page gets to see. */
 async function list(github: (path: string, page: number) => Response) {
   const calls: { path: string; url: string; init: RequestInit }[] = [];
@@ -42,11 +55,8 @@ describe('listRepositories', () => {
   it('reads the next page without following the address GitHub names', async () => {
     const { status, body, calls } = await list((path, page) =>
       path === INSTALLATIONS
-        ? Response.json({ installations: [installation(1)] })
-        : Response.json(
-            { repositories: [{ full_name: `mira/page-${page}` }] },
-            { headers: page === 1 ? next : {} },
-          ),
+        ? installationPage([installation(1)])
+        : repositoryPage([`mira/page-${page}`], 2, page === 1 ? next : {}),
     );
     expect(status).toBe(200);
     expect(body).toMatchObject({
@@ -63,13 +73,14 @@ describe('listRepositories', () => {
     const { status, body, calls } = await list((path) => {
       if (path === INSTALLATIONS) {
         const suspended_at = '2026-12-01T00:00:00Z';
-        return Response.json({
-          installations: [installation(1, { suspended_at }), installation(2)],
-        });
+        return installationPage([
+          installation(1, { suspended_at }),
+          installation(2),
+        ]);
       }
       return path.includes('/1/')
         ? Response.json({ message: 'suspended' }, { status: 403 })
-        : Response.json({ repositories: [{ full_name: 'studio/office' }] });
+        : repositoryPage(['studio/office']);
     });
     expect(status).toBe(200);
     expect(body).toEqual({
@@ -92,12 +103,10 @@ describe('listRepositories', () => {
 
   const manyAccounts = (count: number) => (path: string) =>
     path === INSTALLATIONS
-      ? Response.json({
-          installations: Array.from({ length: count }, (_, i) =>
-            installation(i + 1),
-          ),
-        })
-      : Response.json({ repositories: [{ full_name: 'mira/office' }] });
+      ? installationPage(
+          Array.from({ length: count }, (_, i) => installation(i + 1)),
+        )
+      : repositoryPage(['mira/office']);
 
   it('answers in full when the lookup needs exactly the request limit', async () => {
     const accounts = MAX_GITHUB_REQUESTS - 1;
@@ -110,13 +119,10 @@ describe('listRepositories', () => {
     ['accounts', manyAccounts(MAX_GITHUB_REQUESTS)],
     [
       'pages',
-      (path: string) =>
+      (path: string, page: number) =>
         path === INSTALLATIONS
-          ? Response.json({ installations: [installation(1)] })
-          : Response.json(
-              { repositories: [{ full_name: 'mira/office' }] },
-              { headers: next },
-            ),
+          ? installationPage([installation(1)])
+          : repositoryPage([`mira/page-${page}`], 1000, next),
     ],
   ])('gives no partial list when too many %s exceed the limit', async (_name, github) => {
     const { status, body, calls } = await list(github);
@@ -142,14 +148,20 @@ describe('listRepositories', () => {
     ['a rejected token', refusal(401), 401, 'signed-out'],
     ['a redirect', refusal(302, { Location: 'https://evil.example' }), 502, 'failed'],
     ['no JSON', new Response('<!doctype html>'), 502, 'failed'],
-    ['a missing list', Response.json({}), 502, 'failed'],
-    ['a missing name', Response.json({ repositories: [{}] }), 502, 'failed'],
+    ['a missing list', Response.json({ total_count: 0 }), 502, 'failed'],
+    ['a missing total', Response.json({ repositories: [] }), 502, 'failed'],
+    ['a missing name', repositoryPage([undefined]), 502, 'failed'],
+    ['an empty name', repositoryPage(['']), 502, 'failed'],
+    ['a blank name', repositoryPage([' / ']), 502, 'failed'],
+    ['a name without its owner', repositoryPage(['office']), 502, 'failed'],
+    ['a name that climbs a path', repositoryPage(['mira/..']), 502, 'failed'],
+    ['a repeated name', repositoryPage(['a/b', 'a/b']), 502, 'failed'],
   ])('tells the page about %s', async (_name, answer, status, error) => {
     const result = await list((path) =>
       path === INSTALLATIONS
-        ? Response.json({ installations: [installation(1), installation(2)] })
+        ? installationPage([installation(1), installation(2)])
         : path.includes('/1/')
-          ? Response.json({ repositories: [{ full_name: 'mira/office' }] })
+          ? repositoryPage(['mira/office'])
           : answer,
     );
     expect(result).toMatchObject({ status, body: { error } });
@@ -161,14 +173,37 @@ describe('listRepositories', () => {
     [
       'names a manage page elsewhere',
       () =>
-        Response.json({
-          installations: [installation(1, { html_url: 'javascript:alert(1)' })],
-        }),
+        installationPage([
+          installation(1, { html_url: 'javascript:alert(1)' }),
+        ]),
+    ],
+    ['reports an installation it does not list', () => installationPage([], 1)],
+    [
+      'lists an installation twice',
+      (path: string) =>
+        path === INSTALLATIONS
+          ? installationPage([installation(1), installation(1)])
+          : repositoryPage(['mira/office']),
     ],
   ])('reports a failure when GitHub %s', async (_name, github) => {
     expect(await list(github)).toMatchObject({
       status: 502,
       body: { error: 'failed' },
     });
+  });
+
+  it.each([
+    ['leaves out a reported repository', [3, 3], ['b/two']],
+    ['reports a new total halfway', [3, 2], ['b/two']],
+    ['repeats a repository on the next page', [2, 2], ['a/one']],
+  ])('gives no partial list when GitHub %s', async (_name, totals, second) => {
+    const { status, body } = await list((path, page) => {
+      if (path === INSTALLATIONS) return installationPage([installation(1)]);
+      return page === 1
+        ? repositoryPage(['a/one'], totals[0], next)
+        : repositoryPage(second, totals[1]);
+    });
+    expect(status).toBe(502);
+    expect(body).toEqual({ error: 'failed' });
   });
 });

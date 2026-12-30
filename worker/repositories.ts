@@ -46,14 +46,23 @@ async function problemFor(response: Response): Promise<Problem> {
   return limited ? 'failed' : 'revoked';
 }
 
-/** Reads whole lists as one user, within one shared request budget. */
+// The owner, a slash and the name. "." and ".." would change a later URL.
+const FULL_NAME = /^[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/;
+
+/**
+ * Reads whole lists as one user, within one shared request budget. A list
+ * counts as whole only when every page reports the same total and exactly that
+ * many different rows arrived. `keyOf` gives null for a row that is not valid.
+ */
 function createReader(token: string) {
   let sent = 0;
   return async function readAll<Row>(
     path: string,
     field: string,
+    keyOf: (row: Row) => string | number | null,
   ): Promise<Row[]> {
-    const rows: Row[] = [];
+    const rows = new Map<string | number, Row>();
+    let total: unknown;
     for (let page = 1; ; page += 1) {
       if (sent >= MAX_GITHUB_REQUESTS) throw new LookupError('too-large');
       sent += 1;
@@ -69,10 +78,20 @@ function createReader(token: string) {
       if (!response.ok) throw new LookupError(await problemFor(response));
       const body = (await response.json()) as Record<string, unknown>;
       const batch = body[field];
-      if (!Array.isArray(batch)) throw new LookupError('failed');
-      rows.push(...(batch as Row[]));
+      if (page === 1) total = body.total_count;
+      if (!Array.isArray(batch) || body.total_count !== total) {
+        throw new LookupError('failed');
+      }
+      for (const row of batch as Row[]) {
+        const key = keyOf(row);
+        if (key === null || rows.has(key)) throw new LookupError('failed');
+        rows.set(key, row);
+      }
       // Only the fact that a next page exists is used, never the header's URL
-      if (!/rel="next"/.test(response.headers.get('Link') ?? '')) return rows;
+      if (!/rel="next"/.test(response.headers.get('Link') ?? '')) {
+        if (rows.size !== total) throw new LookupError('failed');
+        return [...rows.values()];
+      }
     }
   };
 }
@@ -82,6 +101,7 @@ async function readInstallations(token: string): Promise<Installation[]> {
   const installations = await readAll<GitHubInstallation>(
     '/user/installations',
     'installations',
+    ({ id }) => (Number.isInteger(id) ? id : null),
   );
   return Promise.all(
     installations.map(async (installation) => {
@@ -97,12 +117,14 @@ async function readInstallations(token: string): Promise<Installation[]> {
       const repositories = await readAll<{ full_name: string }>(
         `/user/installations/${installation.id}/repositories`,
         'repositories',
+        ({ full_name: name }) =>
+          typeof name === 'string' && FULL_NAME.test(name) ? name : null,
       );
-      const names = repositories.map((repository) => repository.full_name);
-      if (!names.every((name) => typeof name === 'string')) {
-        throw new LookupError('failed');
-      }
-      return { account, manageUrl, repositories: names };
+      return {
+        account,
+        manageUrl,
+        repositories: repositories.map((repository) => repository.full_name),
+      };
     }),
   );
 }

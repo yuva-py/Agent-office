@@ -6,13 +6,15 @@ Branch `task/T-006-repo-picker`, built from plan p1 after Astra's PLAN OK. Next:
 
 - **Route**: `GET /auth/repositories` (`worker/repositories.ts`) reads every installation and every page with the user's own token and returns `account`, `manageUrl` and full `owner/name` identifiers. The token stays in the Worker.
 - **All or nothing**: 401 `signed-out`, 403 `revoked` or 502 `failed`, never a partial list. GitHub's 403 counts as a rate limit only with a zero quota, a `retry-after` header or a rate-limit message.
+- **A 200 from GitHub is not trusted by itself**: every page must report the same `total_count`, exactly that many different rows must arrive, and each repository must be a valid `owner/name`. Anything else is 502 `failed`.
 - **Request limit**: one lookup sends at most 50 GitHub requests, the free Worker limit. Needing more gives 502 with `reason: "too-large"`, which the page explains.
 - **Suspended installations** carry `suspended: true`, keep their manage link and are not read, so other accounts stay usable.
 - **Picker**: `deriveRepoPicker` decides everything shown; `src/source/repositories.ts` keeps the list and choice in memory and ignores answers from older checks; `src/ui/repoPicker.ts` only draws.
 - **The choice does nothing yet.** Live still reads the repo in `office.config.json` until T-007, and saving the choice is T-012. The page says so.
 - **App link**: `appSlug` in `office.config.json` is `cubicle-exe`. Change it if the GitHub App is renamed.
-- **Verified**: 155 tests pass (27 acceptance, 128 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium through every picker state with a stand-in for the Worker.
-- **Not verified yet**: install, adjust, suspend and revoke with the real GitHub, which needs the deployed Worker.
+- **Verified**: 166 tests pass (27 acceptance, 139 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium through every picker state with a stand-in for the Worker.
+- **Not verified yet**: install, adjust, suspend and revoke with the real GitHub, which needs the deployed Worker. That check also confirms that GitHub's real totals match its lists.
+- **The Cloudflare check fails on this branch, not in the code**: the build passes, then `wrangler preview` stops because `wrangler.jsonc` has no `previews` block. Deploys from `main` use another command.
 
 ---
 
@@ -103,7 +105,7 @@ Merged in PR #1.
 
 ```bash
 npm install
-npm test        # 155 tests, no network
+npm test        # 166 tests, no network
 npm run build   # both type checks, then vite build
 ```
 
