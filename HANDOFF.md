@@ -52,14 +52,14 @@ Branch `m1-github-reader`, not merged. Next: Astra reviews, Yuvaraj publishes th
 
 ```bash
 npm install
-npm test        # 37 tests, no network
+npm test        # 40 tests, no network
 npm run build   # tsc --noEmit && vite build
 npm run dev
 ```
 
 ## Verification results
 
-- `npm test`: 37 passed (21 in `view.test.ts`, 16 in `github.test.ts`).
+- `npm test`: 40 passed (21 in `view.test.ts`, 19 in `github.test.ts`).
 - `npm run build`: succeeded; Vite still warns about Phaser's bundle size.
 - Production build driven in Chromium with the test responses: first load, live success, new push, 403 and both fixed bugs.
 - The JSON in `src/source/__fixtures__` was written by hand in the shape of GitHub's responses, because the repo has no PRs, checks or mailbox to record yet.

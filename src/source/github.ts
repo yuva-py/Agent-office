@@ -411,10 +411,11 @@ export function createGitHubSource(
   // Blobs and commits are addressed by SHA and never change, so re-reading them wastes quota.
   const immutable = new Map<string, unknown>();
 
+  const description = `Read-only GitHub data for ${slug}.`;
   let state: OfficeState = {
     id: 'live',
     label: `Live: ${slug}`,
-    description: `Read-only GitHub data for ${slug}.`,
+    description,
     repo: slug,
     repoUrl,
     refresh: {
@@ -662,6 +663,8 @@ export function createGitHubSource(
     } catch (error) {
       state = {
         ...state,
+        // The old mailbox and handoff line would read as current
+        description,
         refresh: {
           status: 'failed',
           lastVerifiedAt: state.refresh.lastVerifiedAt,

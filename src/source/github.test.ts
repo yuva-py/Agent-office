@@ -133,6 +133,21 @@ describe('GitHub source — one consistent snapshot', () => {
     );
   });
 
+  it.each(['neutral', 'stale', 'something_new'])(
+    'does not count a %s expected check as a pass',
+    async (conclusion) => {
+      const path = `/commits/${HEAD_A}/check-runs?per_page=100`;
+      const { body } = (base as Responses)[path] as Recorded;
+      const edited = structuredClone(body) as {
+        check_runs: { conclusion: string }[];
+      };
+      edited.check_runs[1]!.conclusion = conclusion;
+      const office = await setup({ [path]: { body: edited } }).view();
+      expect(office.readyToInspect).toHaveLength(0);
+      expect(office.desksById['builder'].lampLabel).toBe('Unknown');
+    },
+  );
+
   it('discards the first attempt when the head moves, and never mixes two heads', async () => {
     const { source, calls } = setup(headMovesOnce);
     const state = await source.refresh();
@@ -174,6 +189,7 @@ describe('GitHub source — one consistent snapshot', () => {
     expect(limited.stale).toBe(true);
     expect(limited.readyToInspect).toHaveLength(0);
     expect(limited.queueUnavailable).toBe(true);
+    expect(limited.fixtureDescription).not.toContain('handoff');
     expect(limited.desksById['boss-office'].nextAction).toBe(
       'Last verified at 10:42 UTC. Current state unknown.',
     );
