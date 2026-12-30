@@ -29,7 +29,8 @@
   "branch": "task/T-005-sign-in",
   "pr": 3,
   "doneWhen": "A free Cloudflare Worker verifies OAuth state and completes login. The office blocks access before sign-in, after expiry and after logout.",
-  "blocker": null
+  "blocker": null,
+  "lessonRecorded": true
 }
 ```
 
@@ -45,7 +46,8 @@
   "branch": "task/T-006-repo-picker",
   "pr": 4,
   "doneWhen": "Users can install or adjust read-only access and pick from repos both they and the installation can access. Empty lists explain how to proceed.",
-  "blocker": null
+  "blocker": null,
+  "lessonRecorded": true
 }
 ```
 
