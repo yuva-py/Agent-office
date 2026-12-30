@@ -1,6 +1,21 @@
-# HANDOFF — Agent Office M1 (Read one project)
+# HANDOFF — Agent Office
 
-Branch `m1-github-reader`, not merged. Next: Astra reviews, Yuvaraj decides on the merge.
+## T-004: Show the last commit
+
+Branch `task/T-004-last-commit`, built from plan p1 after Astra's PLAN OK. Next: Astra reviews the PR head, Yuvaraj decides on the merge.
+
+- **Data**: `CommitInfo.author` is the commit's `author.name` from the `/git/commits/<sha>` answer that was already read, so a refresh costs no extra request. A missing name reads `Unknown author`.
+- **Label**: `DeskView.lastCommitLabel` is worked out once per desk in `deriveOfficeView`, for example `c08eb91 — Fix the clock · Mira Chen · 15m ago`. The age runs from the commit time to `snapshotAt`, not the browser clock.
+- **Other states**: `No commits yet` on a verified empty branch; `Unknown` after a failed refresh, or when a flagged record has no commit; `—` for a desk without a task.
+- **Where it shows**: the "Latest commit" fact in the desk panel (also after a failed refresh) and a new "Latest commit" column in the text view.
+- **Age and author come from different fields**: the name is the commit's author, the time is the committer date, as the quiet clock already used. They differ for rebased or squashed commits.
+- **Verified**: 47 tests pass (4 acceptance, 43 unit), and the strict type check and the build succeed. The production build was checked in Chromium with all 4 sample states, not with live GitHub data.
+
+---
+
+## Earlier: M1 (Read one project)
+
+Merged in PR #1.
 
 ## What was built in M1
 
@@ -54,14 +69,14 @@ Branch `m1-github-reader`, not merged. Next: Astra reviews, Yuvaraj decides on t
 
 ```bash
 npm install
-npm test        # 40 tests, no network
+npm test        # 47 tests, no network
 npm run build   # tsc --noEmit && vite build
 npm run dev
 ```
 
 ## Verification results
 
-- `npm test`: 40 passed (21 in `view.test.ts`, 19 in `github.test.ts`).
+- `npm test` at the end of M1: 40 passed (21 in `view.test.ts`, 19 in `github.test.ts`).
 - `npm run build`: succeeded; Vite still warns about Phaser's bundle size.
 - Production build driven in Chromium with the test responses: first load, live success, new push, 403 and both fixed bugs.
 - The JSON in `src/source/__fixtures__` was written by hand in the shape of GitHub's responses, because the repo had no PRs, checks or mailbox to record at the time.
