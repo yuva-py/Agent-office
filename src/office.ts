@@ -1,6 +1,7 @@
 import officeConfig from '../office.config.json';
 import { createOfficeRoom } from './room/createOfficeGame';
 import { createGitHubSource } from './source/github';
+import { createRepoSource } from './source/repositories';
 import { FIXTURES, getFixtureById } from './state/fixtures';
 import type { DeskId, OfficeState } from './state/types';
 import { deriveOfficeView, formatUtcTime } from './state/view';
@@ -9,6 +10,7 @@ import {
   renderStationButtons,
   renderTextView,
 } from './ui/officePanel';
+import { mountRepoPicker } from './ui/repoPicker';
 
 const fixtureSelect = document.getElementById(
   'fixture-select',
@@ -241,3 +243,7 @@ reducedMotionQuery.addEventListener('change', (event) => {
 
 updateMotionButton();
 renderAll();
+
+mountRepoPicker(document, (show) =>
+  createRepoSource(officeConfig.appSlug, show),
+);

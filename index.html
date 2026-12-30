@@ -55,6 +55,25 @@
     <main id="office" class="page-main" hidden>
       <div id="stale-banner" class="stale-banner" role="alert" hidden></div>
 
+      <section class="repo-picker" aria-labelledby="repo-heading">
+        <h2 id="repo-heading">Your repositories</h2>
+        <div class="controls">
+          <div class="control-group">
+            <label for="repo-select">Repository</label>
+            <select
+              id="repo-select"
+              aria-describedby="repo-message"
+              disabled
+            ></select>
+          </div>
+          <button id="repo-check" type="button" class="btn-secondary">
+            Check again
+          </button>
+        </div>
+        <p id="repo-message" class="section-hint" role="status"></p>
+        <ul id="repo-links" class="repo-links"></ul>
+      </section>
+
       <div class="workspace-grid">
         <section class="room-section">
           <div class="section-header">

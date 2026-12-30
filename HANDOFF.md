@@ -1,8 +1,24 @@
 # HANDOFF — Agent Office
 
-## T-005: Require GitHub App sign-in
+## T-006: List only selected repositories
 
-Branch `task/T-005-sign-in`, built from plan p2 after Astra's PLAN OK. Next: Astra reviews the PR head, Yuvaraj decides on the merge.
+Branch `task/T-006-repo-picker`, built from plan p1 after Astra's PLAN OK. Next: Astra reviews the PR head, Yuvaraj decides on the merge.
+
+- **Route**: `GET /auth/repositories` (`worker/repositories.ts`) reads every installation and every page with the user's own token and returns `account`, `manageUrl` and full `owner/name` identifiers. The token stays in the Worker.
+- **All or nothing**: 401 `signed-out`, 403 `revoked` or 502 `failed`, never a partial list. GitHub's 403 counts as a rate limit only with a zero quota, a `retry-after` header or a rate-limit message.
+- **Request limit**: one lookup sends at most 50 GitHub requests, the free Worker limit. Needing more gives 502 with `reason: "too-large"`, which the page explains.
+- **Suspended installations** carry `suspended: true`, keep their manage link and are not read, so other accounts stay usable.
+- **Picker**: `deriveRepoPicker` decides everything shown; `src/source/repositories.ts` keeps the list and choice in memory and ignores answers from older checks; `src/ui/repoPicker.ts` only draws.
+- **The choice does nothing yet.** Live still reads the repo in `office.config.json` until T-007, and saving the choice is T-012. The page says so.
+- **App link**: `appSlug` in `office.config.json` is `cubicle-exe`. Change it if the GitHub App is renamed.
+- **Verified**: 155 tests pass (27 acceptance, 128 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium through every picker state with a stand-in for the Worker.
+- **Not verified yet**: install, adjust, suspend and revoke with the real GitHub, which needs the deployed Worker.
+
+---
+
+## Earlier: T-005 (Require GitHub App sign-in)
+
+Merged in PR #3.
 
 - **Flow**: `GET /auth/login` issues a state and redirects to GitHub → GitHub returns to `/auth/callback`, which is the page itself → the page clears the address bar and posts the code and state to `/auth/exchange` → the Worker answers with the login name, the expiry and the session cookie.
 - **Session**: there is no session store. The cookie holds the token, login and expiry sealed with AES-GCM, under a key derived from `GITHUB_CLIENT_SECRET`. Replacing that secret signs everyone out. Sessions last 8 hours; there is no refresh.
@@ -87,7 +103,7 @@ Merged in PR #1.
 
 ```bash
 npm install
-npm test        # 105 tests, no network
+npm test        # 155 tests, no network
 npm run build   # both type checks, then vite build
 ```
 

@@ -16,7 +16,7 @@ interface SealedSession {
 export const SESSION_MS = 8 * 60 * 60 * 1000;
 
 const IV_BYTES = 12;
-const GITHUB_HEADERS = {
+export const GITHUB_HEADERS = {
   Accept: 'application/vnd.github+json',
   'User-Agent': 'agent-office',
   'X-GitHub-Api-Version': '2022-11-28',

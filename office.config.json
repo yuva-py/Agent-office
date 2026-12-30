@@ -1,6 +1,7 @@
 {
   "owner": "yuva-py",
   "repo": "Agent-office",
+  "appSlug": "cubicle-exe",
   "mailboxBranch": "office/mailbox",
   "expectedChecks": ["Unit tests", "Acceptance tests"]
 }

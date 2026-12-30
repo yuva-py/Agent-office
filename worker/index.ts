@@ -8,6 +8,7 @@ import {
   setCookie,
 } from './auth';
 import type { AuthDeps } from './auth';
+import { listRepositories } from './repositories';
 import { createSession, deleteSession, openSession } from './session';
 
 const STATE_COOKIE = '__Host-oauth-state';
@@ -68,6 +69,9 @@ export default {
     if (request.method === 'GET') {
       if (pathname === '/auth/login') return startLogin(origin, env);
       if (pathname === '/auth/session') return currentSession(request, env);
+      if (pathname === '/auth/repositories') {
+        return listRepositories(request, env.GITHUB_CLIENT_SECRET);
+      }
       return reply({ error: 'failed' }, 404);
     }
 
