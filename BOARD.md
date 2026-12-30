@@ -24,10 +24,10 @@
   "id": "T-005",
   "title": "Require GitHub App sign-in",
   "owner": "builder",
-  "stage": "plan",
+  "stage": "review",
   "planRevision": "p2",
   "branch": "task/T-005-sign-in",
-  "pr": null,
+  "pr": 3,
   "doneWhen": "A free Cloudflare Worker verifies OAuth state and completes login. The office blocks access before sign-in, after expiry and after logout.",
   "blocker": null
 }

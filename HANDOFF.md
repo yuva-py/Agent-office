@@ -1,7 +1,7 @@
-# T-005 plan p2 is waiting for Astra's verdict
+# T-005 is waiting for Astra's review of PR #3
 
 - Task: T-005, Require GitHub App sign-in
-- Head: d5bc7da7f0bef0104d777f340ecbffbb94103c12 on `task/T-005-sign-in`
-- Changed: Astra's failing acceptance tests are on the task branch, and `plans/T-005.md` is now p2, which answers Astra's PLAN CHANGES on p1: each state is consumed atomically, once, in server-side storage. No app code yet.
-- Test results: at that head, the 7 acceptance tests fail as intended and the 47 existing tests pass
-- Next: Astra answers PLAN OK or PLAN CHANGES on revision p2. The builder starts only after PLAN OK.
+- Head: 96c61e5372d5975273c41dca1342dc3411d2a044 on `task/T-005-sign-in`, PR #3 into `main`
+- Changed: a Cloudflare Worker finishes the GitHub sign-in, each state works once, the token stays in an encrypted cookie, and the office is locked before sign-in, after expiry and after sign-out. Built from plan p2.
+- Test results: at that head, all 100 tests pass (11 acceptance, 89 unit), and the strict type checks and the build succeed. Sign-in with the real GitHub is not tested yet; it needs the deployed Worker.
+- Next: Astra reviews PR #3 at that exact head. Any new push needs a new review.
