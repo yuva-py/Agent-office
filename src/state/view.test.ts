@@ -265,6 +265,7 @@ describe('deriveOfficeView — queue honesty & edge rules from SPEC-v0.4', () =>
       latestCommit: {
         sha: '11223344556677889900aabbccddeeff00112233',
         message: 'Validate required board fields',
+        author: 'Sam Okafor',
         at: '2026-12-30T09:00:00Z',
       },
       checks: [{ name: 'Unit tests', status: 'pass' }],
@@ -480,5 +481,30 @@ describe('deriveOfficeView — M1 review against SPEC-v0.4', () => {
     for (const task of state.tasks) task.owner = 'builder';
     state.tasks.reverse();
     expect(deriveOfficeView(state).desksById['builder'].task?.id).toBe('T-004');
+  });
+});
+
+describe('deriveOfficeView — last commit label', () => {
+  it('gives every desk that shows a task the same label, and none to a desk without one', () => {
+    const { desksById } = deriveOfficeView(
+      getFixtureById('new-push-after-approval'),
+    );
+    const label =
+      'c08eb91 — Trim trailing carriage return in commit subject line · Claude Code · 8m ago';
+    expect(desksById['builder'].lastCommitLabel).toBe(label);
+    expect(desksById['astra'].lastCommitLabel).toBe(label);
+    expect(desksById['meeting-table'].lastCommitLabel).toBe(label);
+    expect(desksById['second-builder'].lastCommitLabel).toBeNull();
+    expect(desksById['boss-office'].lastCommitLabel).toBeNull();
+  });
+
+  it('does not claim there are no commits when the record is flagged', () => {
+    const state = cloneFixture('builder-working');
+    const task = state.tasks.find((t) => t.id === 'T-004')!;
+    task.latestCommit = null;
+    task.recordIssue = 'PR #18 was not found';
+    expect(deriveOfficeView(state).desksById['builder'].lastCommitLabel).toBe(
+      'Unknown',
+    );
   });
 });

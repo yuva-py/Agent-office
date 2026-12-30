@@ -67,6 +67,7 @@
       "latestCommit": {
         "sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
         "message": "Trim trailing carriage return in commit subject line",
+        "author": "Claude Code",
         "at": "2026-12-30T10:20:00Z"
       },
       "checks": [

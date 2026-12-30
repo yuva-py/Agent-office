@@ -23,6 +23,9 @@
     "body": {
       "sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
       "message": "Trim trailing carriage return",
+      "author": {
+        "name": "Mira Chen"
+      },
       "committer": {
         "date": "2026-12-29T10:20:00Z"
       },

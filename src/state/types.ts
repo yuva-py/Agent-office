@@ -57,6 +57,7 @@ export interface TaskBlocker {
 export interface CommitInfo {
   sha: string;
   message: string;
+  author: string;
   at: string; // ISO-8601 UTC timestamp
 }
 

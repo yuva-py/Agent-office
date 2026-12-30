@@ -58,6 +58,8 @@ export interface DeskView {
   flaggedInvalid: boolean;
   validationIssue: string | null;
   task: Task | null;
+  /** The task's latest commit as shown in the desk panel and the text view, null without a task. */
+  lastCommitLabel: string | null;
   approval: ApprovalSummary;
   queueItems: QueueItem[];
 }
@@ -128,6 +130,17 @@ export function formatDuration(sinceIso: string, nowIso: string): string {
   }
   const days = Math.floor(totalHours / 24);
   return `${days}d`;
+}
+
+function describeLastCommit(task: Task, snapshotAt: string): string {
+  const commit = task.latestCommit;
+  if (!commit) {
+    // A flagged record may point at the wrong branch or PR, so it cannot prove there are no commits.
+    return validateTask(task) ? 'Unknown' : 'No commits yet';
+  }
+  const firstLine = commit.message.split(/\r?\n/)[0] ?? '';
+  const age = formatDuration(commit.at, snapshotAt);
+  return `${shortSha(commit.sha)} — ${firstLine} · ${commit.author} · ${age} ago`;
 }
 
 function ownerToActor(owner: TaskOwner): NextPerson {
@@ -1047,6 +1060,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
         flaggedInvalid: false,
         validationIssue: null,
         task: null,
+        lastCommitLabel: 'Unknown',
         approval: {
           status: 'none',
           label: 'Unverified — refresh failed',
@@ -1127,7 +1141,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
       ? evaluated.find((e) => e.task.id === waitingForAstra[0]!.taskId) ?? null
       : null;
 
-  const desks: DeskView[] = state.desks.map((desk) => {
+  const deskViews = state.desks.map((desk): Omit<DeskView, 'lastCommitLabel'> => {
     if (desk.id === 'builder' || desk.id === 'second-builder') {
       const ev = taskByOwner.get(desk.id);
       if (!ev) {
@@ -1412,6 +1426,12 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
       queueItems: [],
     };
   });
+  const desks: DeskView[] = deskViews.map((desk) => ({
+    ...desk,
+    lastCommitLabel: desk.task
+      ? describeLastCommit(desk.task, state.refresh.snapshotAt)
+      : null,
+  }));
 
   const desksById = Object.fromEntries(
     desks.map((d) => [d.deskId, d]),

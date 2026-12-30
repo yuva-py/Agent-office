@@ -605,9 +605,11 @@ export function createGitHubSource(
   async function readEvidence({ sha }: Head): Promise<HeadEvidence> {
     if (!sha) return { commit: null, checks: [] };
     const [commit, result] = await Promise.all([
-      getImmutable<{ message: string; committer: { date: string } }>(
-        `/git/commits/${sha}`,
-      ),
+      getImmutable<{
+        message: string;
+        author?: { name?: string };
+        committer: { date: string };
+      }>(`/git/commits/${sha}`),
       get(`/commits/${sha}/check-runs?per_page=100`) as Promise<{
         total_count: number;
         check_runs: Json[];
@@ -620,7 +622,12 @@ export function createGitHubSource(
       throw new GitHubError(`Checks for ${sha.slice(0, 7)} name another commit.`);
     }
     return {
-      commit: { sha, message: commit.message, at: commit.committer.date },
+      commit: {
+        sha,
+        message: commit.message,
+        author: text(commit.author?.name) ?? 'Unknown author',
+        at: commit.committer.date,
+      },
       checks: toChecks(result.check_runs, config.expectedChecks),
     };
   }

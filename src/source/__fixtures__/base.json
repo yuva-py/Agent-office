@@ -83,6 +83,9 @@
     "body": {
       "sha": "7aa31c29f8103be4d29a087c11e39a7d6f5c1004",
       "message": "Format the latest commit\n\nFirst line, short SHA and age.",
+      "author": {
+        "name": "Mira Chen"
+      },
       "committer": {
         "date": "2026-12-29T09:58:00Z"
       },

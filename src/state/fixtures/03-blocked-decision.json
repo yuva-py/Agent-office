@@ -72,6 +72,7 @@
       "latestCommit": {
         "sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
         "message": "Draft both compact and detailed empty desk states",
+        "author": "Claude Code",
         "at": "2026-12-30T07:25:00Z"
       },
       "checks": [
@@ -116,6 +117,7 @@
       "latestCommit": {
         "sha": "9d3e11a7c4b82e5091fa0c23781be40562ac5005",
         "message": "Add high-contrast status label to PR badge",
+        "author": "Antigravity",
         "at": "2026-12-30T09:40:00Z"
       },
       "checks": [

@@ -96,6 +96,24 @@ describe('GitHub source — one consistent snapshot', () => {
     }
   });
 
+  it('reads the commit author without an extra request', async () => {
+    const path = `/git/commits/${HEAD_A}`;
+    const { source, calls } = setup();
+    expect((await source.refresh()).tasks[0]?.latestCommit?.author).toBe(
+      'Mira Chen',
+    );
+    expect(calls.filter((c) => c.path.includes(HEAD_A)).map((c) => c.path)).toEqual([
+      path,
+      `/commits/${HEAD_A}/check-runs?per_page=100`,
+    ]);
+
+    const { author: _, ...anonymous } = (
+      (base as Responses)[path] as { body: Record<string, unknown> }
+    ).body;
+    const unnamed = await setup({ [path]: { body: anonymous } }).source.refresh();
+    expect(unnamed.tasks[0]?.latestCommit?.author).toBe('Unknown author');
+  });
+
   it('makes an older approval historical after a new push', async () => {
     const office = await setup(newPush).view();
 
