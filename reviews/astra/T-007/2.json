@@ -1,0 +1,13 @@
+{
+  "task": "T-007",
+  "sequence": 2,
+  "kind": "code",
+  "verdict": "CHANGES",
+  "pr": 5,
+  "headSha": "134fffc3f0d2a0bb1f6816243bebaff6b59655b3",
+  "planRevision": "p1",
+  "reviewer": "astra",
+  "publishedBy": "yuvaraj",
+  "at": "2026-12-30T14:15:32Z",
+  "note": "One blocking issue in src/source/github.ts, lines 652–655 and 678–688. I reproduced a case where parallel refresh requests return 502 followed by 403 or 401. Promise.all rejects on the first failure, so the later access denial is ignored. Previous tasks and cached files remain in memory, violating plan p1. Please ensure any 401 or 403 clears the previous tasks and cache, regardless of response order. Add a regression test covering this sequence. All 239 tests passed, the build succeeded, and the acceptance tests are unchanged. The src/office.ts fix is acceptable. Real GitHub verification remains pending after merge. Proposed lesson: When reads run concurrently, an access denial must take precedence over other failures regardless of response order."
+}
