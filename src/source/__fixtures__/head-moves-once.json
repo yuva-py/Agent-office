@@ -1,0 +1,83 @@
+{
+  "/pulls/18": [
+    {
+      "body": {
+        "number": 18,
+        "state": "open",
+        "draft": false,
+        "merged": false,
+        "merged_at": null,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "html_url": "https://github.com/yuva-py/Agent-office/pull/18",
+        "head": {
+          "ref": "task/T-004-last-commit",
+          "sha": "7aa31c29f8103be4d29a087c11e39a7d6f5c1004"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "062dfd1de9fdfa9a2efc5e0d3b9b43e2416b240a"
+        }
+      }
+    },
+    {
+      "body": {
+        "number": 18,
+        "state": "open",
+        "draft": false,
+        "merged": false,
+        "merged_at": null,
+        "mergeable": true,
+        "mergeable_state": "clean",
+        "html_url": "https://github.com/yuva-py/Agent-office/pull/18",
+        "head": {
+          "ref": "task/T-004-last-commit",
+          "sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "062dfd1de9fdfa9a2efc5e0d3b9b43e2416b240a"
+        }
+      }
+    }
+  ],
+  "/git/commits/c08eb914d5f29c81a4e93017d8b41c2d9a81f004": {
+    "body": {
+      "sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+      "message": "Trim trailing carriage return",
+      "committer": {
+        "date": "2026-12-29T10:20:00Z"
+      },
+      "html_url": "https://github.com/yuva-py/Agent-office/commit/c08eb914d5f29c81a4e93017d8b41c2d9a81f004"
+    }
+  },
+  "/commits/c08eb914d5f29c81a4e93017d8b41c2d9a81f004/check-runs?per_page=100": {
+    "body": {
+      "total_count": 2,
+      "check_runs": [
+        {
+          "id": 111,
+          "name": "Unit tests",
+          "head_sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/yuva-py/Agent-office/runs/111",
+          "output": {
+            "title": "14 passed"
+          }
+        },
+        {
+          "id": 112,
+          "name": "Acceptance tests",
+          "head_sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/yuva-py/Agent-office/runs/112",
+          "output": {
+            "title": "6 passed"
+          }
+        }
+      ]
+    }
+  }
+}

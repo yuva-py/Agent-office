@@ -251,6 +251,8 @@ export class OfficeScene extends Phaser.Scene {
   private staleRibbonBg!: Phaser.GameObjects.Rectangle;
   private staleRibbonText!: Phaser.GameObjects.Text;
   private animElapsed = 0;
+  /** False until create() has run; Phaser injects its plugins only after booting. */
+  private ready = false;
 
   constructor(config: OfficeSceneConfig) {
     super({ key: 'OfficeScene' });
@@ -304,6 +306,7 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
+    this.ready = true;
     this.applyView(true);
   }
 
@@ -362,14 +365,28 @@ export class OfficeScene extends Phaser.Scene {
 
       // Depth-sort character smoothly relative to desks
       char.container.setDepth(Math.round(char.container.y / 10));
+      this.showBubbleOnlyWhenHome(deskId, char);
     }
+  }
+
+  /** A desk bubble belongs to the person sitting there, so hide it while they are away. */
+  private showBubbleOnlyWhenHome(deskId: DeskId, char: CharacterSprite): void {
+    const visual = this.stations.get(deskId);
+    if (!visual) return;
+    const atHome =
+      Math.hypot(
+        char.container.x - char.style.homeX,
+        char.container.y - char.style.homeY,
+      ) <= 2;
+    visual.bubbleBg.setVisible(atHome);
+    visual.bubbleText.setVisible(atHome);
   }
 
   public setOfficeView(view: OfficeView): void {
     const prevCommits = new Map(this.lastCommitByDesk);
     this.currentView = view;
 
-    if (this.scene.isActive()) {
+    if (this.ready) {
       // Detect newly appeared commits on builder desks to trigger typing burst
       for (const desk of view.desks) {
         const sha = desk.task?.latestCommit?.sha;
@@ -390,14 +407,14 @@ export class OfficeScene extends Phaser.Scene {
 
   public setSelectedDesk(deskId: DeskId): void {
     this.selectedDeskId = deskId;
-    if (this.scene.isActive()) {
+    if (this.ready) {
       this.updateSelectionFrames();
     }
   }
 
   public setReducedMotion(reduced: boolean): void {
     this.reducedMotion = reduced;
-    if (reduced && this.scene.isActive()) {
+    if (reduced && this.ready) {
       this.snapCharactersToFinalPoses();
     }
   }
@@ -412,6 +429,7 @@ export class OfficeScene extends Phaser.Scene {
       char.rightFoot.y = 30;
       char.bodyG.y = 0;
       char.container.setDepth(Math.round(char.container.y / 10));
+      this.showBubbleOnlyWhenHome(deskId, char);
 
       const visual = this.stations.get(deskId);
       const deskView = this.currentView.desksById[deskId];
@@ -984,7 +1002,7 @@ export class OfficeScene extends Phaser.Scene {
     if (view.stale) {
       this.staleRibbonBg.setVisible(true);
       this.staleRibbonText
-        .setText(`⚠ Last verified at ${view.lastVerifiedUtc}. Current state unknown.`)
+        .setText(`⚠ ${view.staleNotice}`)
         .setVisible(true);
     } else {
       this.staleRibbonBg.setVisible(false);

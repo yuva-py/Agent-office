@@ -382,3 +382,103 @@ describe('deriveOfficeView — distinct per-desk lines & lamps only where tests 
     expect(missingView.desksById['builder'].statusLabel).toBeNull();
   });
 });
+
+describe('deriveOfficeView — M1 review against SPEC-v0.4', () => {
+  const HEAD_B = 'c08eb914d5f29c81a4e93017d8b41c2d9a81f004';
+
+  /** T-005 from fixture 3: approved on its current head, passing, ready to inspect. */
+  function readyTask() {
+    const state = cloneFixture('blocked-decision');
+    return { state, task: state.tasks.find((t) => t.id === 'T-005')! };
+  }
+
+  function addChanges(task: OfficeState['tasks'][number], headSha: string) {
+    task.verdicts.push({
+      task: task.id,
+      sequence: 9,
+      kind: 'code',
+      verdict: 'CHANGES',
+      pr: task.pr!.number,
+      headSha,
+      reviewer: 'astra',
+      publishedBy: 'yuvaraj',
+      at: '2026-12-30T10:15:00Z',
+    });
+  }
+
+  it('asks Astra again when a push answers a CHANGES verdict', () => {
+    const { state, task } = readyTask();
+    addChanges(task, task.pr!.headSha);
+    task.pr!.headSha = HEAD_B;
+    task.stage = 'review';
+    const view = deriveOfficeView(state);
+    expect(view.readyToInspect).toHaveLength(0);
+    expect(view.waitingForAstra[0]?.nextAction).toBe(
+      'Astra reviewed 9d3e11a. Review c08eb91.',
+    );
+  });
+
+  it('sends a first CHANGES verdict to the builder even if the board still says review', () => {
+    const { state, task } = readyTask();
+    task.verdicts = [];
+    task.stage = 'review';
+    addChanges(task, task.pr!.headSha);
+    const view = deriveOfficeView(state);
+    expect(view.waitingForAstra).toHaveLength(0);
+    expect(view.desksById['second-builder'].nextPerson).toBe('Second builder');
+  });
+
+  it('never counts an approval without a head, on a short head, or for another PR', () => {
+    for (const edit of [
+      { headSha: undefined },
+      { headSha: '9' },
+      { pr: 7 },
+    ]) {
+      const { state, task } = readyTask();
+      expect(deriveOfficeView(state).readyToInspect).toHaveLength(1);
+      task.verdicts = task.verdicts.map((v) => ({ ...v, ...edit }));
+      expect(deriveOfficeView(state).readyToInspect).toHaveLength(0);
+    }
+  });
+
+  it('gives a specific reason for a closed, conflicting, unknown or mistargeted PR', () => {
+    const cases: [Partial<NonNullable<OfficeState['tasks'][number]['pr']>>, string][] = [
+      [{ state: 'closed' }, 'closed without merging'],
+      [{ mergeable: false }, 'merge conflicts'],
+      [{ mergeable: null }, 'mergeability'],
+      [{ mergeable: undefined }, 'mergeability'],
+      [{ baseBranch: 'dev' }, 'not main'],
+    ];
+    for (const [edit, reason] of cases) {
+      const { state, task } = readyTask();
+      Object.assign(task.pr!, edit);
+      const view = deriveOfficeView(state);
+      expect(view.readyToInspect).toHaveLength(0);
+      expect(view.desksById['second-builder'].nextAction).toContain(reason);
+    }
+  });
+
+  it('asks for the lesson once GitHub shows the merge, before the board catches up', () => {
+    const { state, task } = readyTask();
+    task.pr!.merged = true;
+    const view = deriveOfficeView(state);
+    expect(view.readyToInspect).toHaveLength(0);
+    expect(view.decisionsNeeded.map((i) => i.nextAction)).toContain(
+      'PR #19 merged. Record the lesson.',
+    );
+  });
+
+  it('expects acceptance tests to fail before the plan is approved', () => {
+    const state = cloneFixture('builder-working');
+    state.tasks[0]!.stage = 'plan';
+    state.tasks[0]!.verdicts = [];
+    expect(deriveOfficeView(state).desksById['builder'].nextPerson).toBe('Astra');
+  });
+
+  it('shows active work on a desk ahead of an older merged task', () => {
+    const state = cloneFixture('builder-working');
+    for (const task of state.tasks) task.owner = 'builder';
+    state.tasks.reverse();
+    expect(deriveOfficeView(state).desksById['builder'].task?.id).toBe('T-004');
+  });
+});

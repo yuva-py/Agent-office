@@ -70,7 +70,9 @@ export interface OfficeView {
   repoUrl: string;
   stale: boolean;
   lastVerifiedUtc: string;
-  lastVerifiedIso: string;
+  lastVerifiedIso: string | null;
+  /** Line shown everywhere while the snapshot is unverified, null when it is verified. */
+  staleNotice: string | null;
   snapshotAt: string;
   refreshError: string | null;
   queueUnavailable: boolean;
@@ -96,9 +98,7 @@ export function shaMatches(
   b: string | null | undefined,
 ): boolean {
   if (!a || !b) return false;
-  const normA = a.toLowerCase();
-  const normB = b.toLowerCase();
-  return normA === normB || normA.startsWith(normB) || normB.startsWith(normA);
+  return a.toLowerCase() === b.toLowerCase();
 }
 
 export function formatUtcTime(iso: string): string {
@@ -135,6 +135,9 @@ function ownerToActor(owner: TaskOwner): NextPerson {
 }
 
 function validateTask(task: Task): string | null {
+  if (task.recordIssue) {
+    return task.recordIssue;
+  }
   if (!task.id || !task.branch || !task.doneWhen) {
     return 'Missing required board fields (id, branch, or doneWhen)';
   }
@@ -144,8 +147,8 @@ function validateTask(task: Task): string | null {
   ) {
     return 'Blocked task is missing decision owner or question';
   }
-  if (task.stage === 'merged' && task.pr && task.pr.merged === false) {
-    return 'Stage is merged but PR is still open';
+  if (task.stage === 'merged' && !task.pr?.merged) {
+    return 'Stage is merged but GitHub shows no merged PR';
   }
   return null;
 }
@@ -154,6 +157,8 @@ export function evaluateChecks(checks: CheckRun[]): {
   lampColor: LampColor;
   lampLabel: LampLabel;
   firstFailure: CheckRun | null;
+  /** First check without a result that proves anything, null when none is named. */
+  firstUnproven: CheckRun | null;
   hasMissingOrSkipped: boolean;
 } {
   if (checks.length === 0) {
@@ -161,6 +166,7 @@ export function evaluateChecks(checks: CheckRun[]): {
       lampColor: 'grey',
       lampLabel: 'Unknown',
       firstFailure: null,
+      firstUnproven: null,
       hasMissingOrSkipped: true,
     };
   }
@@ -170,6 +176,7 @@ export function evaluateChecks(checks: CheckRun[]): {
       lampColor: 'red',
       lampLabel: 'Fail',
       firstFailure,
+      firstUnproven: null,
       hasMissingOrSkipped: false,
     };
   }
@@ -178,14 +185,18 @@ export function evaluateChecks(checks: CheckRun[]): {
       lampColor: 'amber',
       lampLabel: 'Pending',
       firstFailure: null,
+      firstUnproven: null,
       hasMissingOrSkipped: false,
     };
   }
-  if (checks.some((c) => c.status === 'skipped')) {
+  // Only an explicit pass counts: missing and skipped checks prove nothing.
+  const firstUnproven = checks.find((c) => c.status !== 'pass') ?? null;
+  if (firstUnproven) {
     return {
       lampColor: 'grey',
       lampLabel: 'Unknown',
       firstFailure: null,
+      firstUnproven,
       hasMissingOrSkipped: true,
     };
   }
@@ -193,13 +204,30 @@ export function evaluateChecks(checks: CheckRun[]): {
     lampColor: 'green',
     lampLabel: 'Pass',
     firstFailure: null,
+    firstUnproven: null,
     hasMissingOrSkipped: false,
   };
 }
 
+/** CHANGES applies to the head it names (or to any head if it names none). */
+function changesStandOn(
+  verdict: Verdict | null,
+  currentSha: string | null,
+): boolean {
+  return (
+    verdict?.verdict === 'CHANGES' &&
+    (!verdict.headSha || shaMatches(verdict.headSha, currentSha))
+  );
+}
+
 export function deriveApproval(task: Task): ApprovalSummary {
   const codeVerdicts = [...task.verdicts]
-    .filter((v) => v.kind === 'code')
+    .filter(
+      (v) =>
+        v.kind === 'code' &&
+        // A verdict on a different PR says nothing about this one.
+        (!v.pr || !task.pr || v.pr === task.pr.number),
+    )
     .sort((a, b) => a.sequence - b.sequence || a.at.localeCompare(b.at));
 
   const latestCodeVerdict =
@@ -221,11 +249,13 @@ export function deriveApproval(task: Task): ApprovalSummary {
     };
   }
 
-  // Rule: A later CHANGES beats an earlier approval.
+  const currentSha = task.pr?.headSha ?? task.latestCommit?.sha ?? null;
+  const approvedIsCurrent = shaMatches(currentSha, latestApproved.headSha);
+
+  // Rule: A later CHANGES beats an earlier approval, until a new push asks for a fresh review.
   if (
-    latestCodeVerdict &&
-    latestCodeVerdict.verdict === 'CHANGES' &&
-    latestCodeVerdict.sequence > latestApproved.sequence
+    latestCodeVerdict?.verdict === 'CHANGES' &&
+    (approvedIsCurrent || changesStandOn(latestCodeVerdict, currentSha))
   ) {
     return {
       status: 'overridden-by-changes',
@@ -235,14 +265,18 @@ export function deriveApproval(task: Task): ApprovalSummary {
     };
   }
 
-  const currentSha = task.pr?.headSha ?? task.latestCommit?.sha ?? null;
+  if (!currentSha) {
+    return {
+      status: 'none',
+      label: `Approved ${shortSha(latestApproved.headSha)}, but there is no current head to match`,
+      latestApproved,
+      latestCodeVerdict,
+    };
+  }
 
   // Rule: A new push cancels an old approval; old verdict stays visible as history.
-  if (
-    currentSha &&
-    latestApproved.headSha &&
-    !shaMatches(currentSha, latestApproved.headSha)
-  ) {
+  // An approval that names no head can never count as current.
+  if (!approvedIsCurrent) {
     return {
       status: 'superseded-by-push',
       label: `Approved ${shortSha(latestApproved.headSha)} (superseded by ${shortSha(currentSha)})`,
@@ -331,10 +365,11 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
   }
 
   const checkEval = evaluateChecks(task.checks);
-  const { lampColor, lampLabel, firstFailure, hasMissingOrSkipped } = checkEval;
+  const { lampColor, lampLabel, firstFailure, firstUnproven, hasMissingOrSkipped } =
+    checkEval;
 
-  // 1. Merged
-  if (task.stage === 'merged') {
+  // 1. Merged — GitHub decides this, even if the board has not caught up
+  if (task.stage === 'merged' || task.pr?.merged) {
     if (!task.lessonRecorded) {
       const actorAction = task.pr
         ? `PR #${task.pr.number} merged. Record the lesson.`
@@ -464,8 +499,32 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
     };
   }
 
-  // 4. Test failure — builder must act
-  if (firstFailure) {
+  // 3b. PR closed without merging — nothing to review or inspect
+  if (task.pr?.state === 'closed') {
+    const action = `PR #${task.pr.number} was closed without merging. Reopen it or open a new PR.`;
+    return {
+      task,
+      actorAction: action,
+      actorBubble: `Reopen #${task.pr.number}`,
+      ownerDeskAction: action,
+      ownerDeskBubble: `Reopen #${task.pr.number}`,
+      lampColor,
+      lampLabel,
+      nextPerson: actor,
+      ownerActivity: 'idle',
+      quietClock,
+      quietHours,
+      approval,
+      flaggedInvalid: false,
+      validationIssue: null,
+      readyToInspect: null,
+      decisionNeeded: null,
+      waitingForAstra: null,
+    };
+  }
+
+  // 4. Test failure — builder must act (acceptance tests are meant to fail before code exists)
+  if (firstFailure && task.stage !== 'tests' && task.stage !== 'plan') {
     const shaSuffix = currentSha ? ` on ${shortSha(currentSha)}` : '';
     const action = `${firstFailure.name} failed${shaSuffix}. Open test log.`;
     return {
@@ -492,9 +551,14 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
   // 5. Later CHANGES verdict overrides earlier approval, or task in changes stage — builder must act
   if (
     approval.status === 'overridden-by-changes' ||
+    changesStandOn(approval.latestCodeVerdict, currentSha) ||
     task.stage === 'changes'
   ) {
-    const shaSuffix = currentSha ? ` on ${shortSha(currentSha)}` : '';
+    const reviewedSha =
+      approval.latestCodeVerdict?.verdict === 'CHANGES'
+        ? approval.latestCodeVerdict.headSha ?? currentSha
+        : currentSha;
+    const shaSuffix = reviewedSha ? ` on ${shortSha(reviewedSha)}` : '';
     const action = `Astra requested changes${shaSuffix}. Update ${task.id}.`;
     return {
       task,
@@ -518,8 +582,8 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
   }
 
   // 6. New push after approval -> Astra owns next review; builder's desk gets a "waiting for" line
-  if (approval.status === 'superseded-by-push' && approval.latestApproved) {
-    const reviewedSha = shortSha(approval.latestApproved.headSha);
+  if (approval.status === 'superseded-by-push') {
+    const reviewedSha = shortSha(approval.latestCodeVerdict?.headSha);
     const newSha = shortSha(currentSha);
     const actorAction = `Astra reviewed ${reviewedSha}. Review ${newSha}.`;
     const ownerDeskAction = `Waiting for Astra's review of ${newSha}.`;
@@ -601,7 +665,10 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       };
     }
     if (hasMissingOrSkipped) {
-      const action = `PR #${task.pr.number} has missing or skipped checks. Run required checks.`;
+      const proof = firstUnproven
+        ? `${firstUnproven.name} is ${firstUnproven.status}`
+        : 'No check results';
+      const action = `${proof} on ${shortSha(currentSha)}. Run required checks for PR #${task.pr.number}.`;
       return {
         task,
         actorAction: action,
@@ -688,7 +755,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         waitingForAstra: null,
       };
     }
-    if (task.pr.mergeable === null) {
+    if (task.pr.mergeable !== true) {
       const action = `PR #${task.pr.number} mergeability unknown. Refresh to verify.`;
       return {
         task,
@@ -945,12 +1012,19 @@ const EMPTY_APPROVAL: ApprovalSummary = {
  * Feeds both the 2D Phaser room and the accessible HTML text view.
  */
 export function deriveOfficeView(state: OfficeState): OfficeView {
-  const lastVerifiedUtc = formatUtcTime(state.refresh.lastVerifiedAt);
+  const { lastVerifiedAt } = state.refresh;
+  const lastVerifiedUtc = lastVerifiedAt
+    ? formatUtcTime(lastVerifiedAt)
+    : 'never';
   const stale = state.refresh.status === 'failed';
 
   if (stale) {
-    const staleLine = `Last verified at ${lastVerifiedUtc}. Current state unknown.`;
-    const staleBubble = `Unknown (${lastVerifiedUtc})`;
+    const staleLine = lastVerifiedAt
+      ? `Last verified at ${lastVerifiedUtc}. Current state unknown.`
+      : 'Not verified yet. Current state unknown.';
+    const staleBubble = lastVerifiedAt
+      ? `Unknown (${lastVerifiedUtc})`
+      : 'Unknown';
     const desks: DeskView[] = state.desks.map((desk) => {
       const isBoss = desk.id === 'boss-office';
       return {
@@ -995,7 +1069,8 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
       repoUrl: state.repoUrl,
       stale: true,
       lastVerifiedUtc,
-      lastVerifiedIso: state.refresh.lastVerifiedAt,
+      lastVerifiedIso: lastVerifiedAt,
+      staleNotice: staleLine,
       snapshotAt: state.refresh.snapshotAt,
       refreshError: state.refresh.error ?? 'Refresh failed.',
       queueUnavailable: true,
@@ -1034,9 +1109,15 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
       .filter((item): item is QueueItem => item !== null),
   );
 
+  // Each builder desk shows active work first, then a pending lesson, then closed tasks.
+  const deskRank = (ev: EvaluatedTask): number => {
+    if (ev.nextPerson === 'None') return 2;
+    return ev.decisionNeeded && ev.task.stage !== 'blocked' ? 1 : 0;
+  };
   const taskByOwner = new Map<TaskOwner, EvaluatedTask>();
   for (const ev of evaluated) {
-    if (!taskByOwner.has(ev.task.owner)) {
+    const shown = taskByOwner.get(ev.task.owner);
+    if (!shown || deskRank(ev) < deskRank(shown)) {
       taskByOwner.set(ev.task.owner, ev);
     }
   }
@@ -1344,7 +1425,8 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
     repoUrl: state.repoUrl,
     stale: false,
     lastVerifiedUtc,
-    lastVerifiedIso: state.refresh.lastVerifiedAt,
+    lastVerifiedIso: lastVerifiedAt,
+    staleNotice: null,
     snapshotAt: state.refresh.snapshotAt,
     refreshError: null,
     queueUnavailable: false,

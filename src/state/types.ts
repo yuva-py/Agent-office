@@ -33,7 +33,7 @@ export type NextPerson =
   | 'Viewer'
   | 'None';
 
-export type CheckStatus = 'pass' | 'fail' | 'pending' | 'skipped';
+export type CheckStatus = 'pass' | 'fail' | 'pending' | 'skipped' | 'missing';
 
 export type VerdictKind = 'plan' | 'code';
 
@@ -72,6 +72,7 @@ export interface PullRequestInfo {
   url: string;
   headSha: string;
   baseBranch: string;
+  state?: 'open' | 'closed';
   draft?: boolean;
   mergeable?: boolean | null;
   merged?: boolean;
@@ -109,11 +110,13 @@ export interface Task {
   lessonRecorded?: boolean;
   startedAt: string; // ISO-8601 UTC timestamp
   reviewRequestedAt?: string; // ISO-8601 UTC timestamp
+  /** Set by a source when the board record or a verdict file is missing or clashing. */
+  recordIssue?: string;
 }
 
 export interface RefreshState {
   status: 'ok' | 'failed';
-  lastVerifiedAt: string; // ISO-8601 UTC timestamp
+  lastVerifiedAt: string | null; // ISO-8601 UTC timestamp, null if never verified
   snapshotAt: string; // ISO-8601 UTC timestamp for deterministic relative timing
   error?: string;
 }

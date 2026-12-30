@@ -1,8 +1,10 @@
+import officeConfig from '../office.config.json';
 import './styles.css';
 import { createOfficeRoom } from './room/createOfficeGame';
+import { createGitHubSource } from './source/github';
 import { FIXTURES, getFixtureById } from './state/fixtures';
-import type { DeskId } from './state/types';
-import { deriveOfficeView } from './state/view';
+import type { DeskId, OfficeState } from './state/types';
+import { deriveOfficeView, formatUtcTime } from './state/view';
 import {
   renderDetailPanel,
   renderStationButtons,
@@ -15,6 +17,12 @@ const fixtureSelect = document.getElementById(
 const motionToggleBtn = document.getElementById(
   'motion-toggle',
 ) as HTMLButtonElement;
+const refreshBtn = document.getElementById(
+  'refresh-button',
+) as HTMLButtonElement;
+const rateLimitNoteEl = document.getElementById(
+  'rate-limit-note',
+) as HTMLElement;
 const refreshMetaEl = document.getElementById('refresh-meta') as HTMLElement;
 const staleBannerEl = document.getElementById('stale-banner') as HTMLElement;
 const fixtureDescEl = document.getElementById(
@@ -41,13 +49,31 @@ for (const fixture of FIXTURES) {
   fixtureSelect.append(option);
 }
 
+// One public repository, read without a token and only when asked
+const LIVE_ID = 'live';
+const liveSource = createGitHubSource(officeConfig);
+const liveOption = document.createElement('option');
+liveOption.value = LIVE_ID;
+liveOption.textContent = liveSource.current().label;
+fixtureSelect.append(liveOption);
+
 const reducedMotionQuery = window.matchMedia(
   '(prefers-reduced-motion: reduce)',
 );
 
 let currentFixtureId = FIXTURES[0]!.id;
 let selectedDeskId: DeskId = 'builder';
+let liveRefreshing = false;
+let liveRequested = false;
 let motionPausedByUser = reducedMotionQuery.matches;
+
+function isLive(): boolean {
+  return currentFixtureId === LIVE_ID;
+}
+
+function currentState(): OfficeState {
+  return isLive() ? liveSource.current() : getFixtureById(currentFixtureId);
+}
 
 function isMotionReduced(): boolean {
   return reducedMotionQuery.matches || motionPausedByUser;
@@ -70,7 +96,7 @@ function announce(message: string): void {
 }
 
 // Single derived state object feeding BOTH the Phaser room and the accessible HTML text view
-let currentView = deriveOfficeView(getFixtureById(currentFixtureId));
+let currentView = deriveOfficeView(currentState());
 
 const roomController = createOfficeRoom({
   parent: roomMountEl,
@@ -82,25 +108,46 @@ const roomController = createOfficeRoom({
   },
 });
 
+function renderLiveControls(): void {
+  refreshBtn.hidden = !isLive();
+  rateLimitNoteEl.hidden = !isLive();
+  // aria-disabled keeps keyboard focus on the button while a refresh runs
+  refreshBtn.setAttribute('aria-disabled', String(liveRefreshing));
+  refreshBtn.textContent = liveRefreshing ? 'Refreshing…' : 'Refresh';
+  const limit = liveSource.rateLimit();
+  rateLimitNoteEl.textContent = limit
+    ? `GitHub rate limit: ${limit.remaining} of ${limit.limit} requests left, resets ${formatUtcTime(limit.resetAt)}. One refresh uses several.`
+    : 'GitHub allows 60 requests an hour without a token. One refresh uses several.';
+}
+
+function renderStatus(): void {
+  const view = currentView;
+  const loadingFirst = isLive() && liveRefreshing && !view.lastVerifiedIso;
+  staleBannerEl.hidden = !view.stale || loadingFirst;
+  staleBannerEl.textContent = '';
+  if (loadingFirst) {
+    refreshMetaEl.textContent = 'Reading GitHub…';
+    refreshMetaEl.className = 'status-pill';
+  } else if (view.stale) {
+    refreshMetaEl.textContent = `Refresh failed · Last verified ${view.lastVerifiedUtc}`;
+    refreshMetaEl.className = 'status-pill status-pill--stale';
+    staleBannerEl.textContent = `Refresh failed — ${view.staleNotice} Queues are unavailable. ${view.refreshError}`;
+  } else {
+    refreshMetaEl.textContent = `${isLive() ? 'Live' : 'Local fixture'} · Verified ${view.lastVerifiedUtc}`;
+    refreshMetaEl.className = 'status-pill status-pill--ok';
+  }
+}
+
 function renderAll(): void {
   const view = currentView;
   document.title = `${view.fixtureLabel} | Agent Office`;
-  fixtureDescEl.textContent = view.fixtureDescription;
+  const flagged = view.flaggedTasks
+    .map(({ taskId, reason }) => ` Flagged ${taskId}: ${reason}.`)
+    .join('');
+  fixtureDescEl.textContent = view.fixtureDescription + flagged;
 
-  if (view.stale) {
-    refreshMetaEl.textContent = `Refresh failed · Last verified ${view.lastVerifiedUtc}`;
-    refreshMetaEl.className = 'status-pill status-pill--stale';
-    staleBannerEl.hidden = false;
-    staleBannerEl.textContent = `Refresh failed — Last verified at ${view.lastVerifiedUtc}. Current state unknown. Queues are unavailable.`;
-  } else {
-    refreshMetaEl.textContent = `Local fixture · Verified ${view.lastVerifiedUtc}`;
-    refreshMetaEl.className = 'status-pill status-pill--ok';
-    staleBannerEl.hidden = true;
-    staleBannerEl.textContent = '';
-  }
-
-  roomController.updateView(view);
-  roomController.setSelectedDesk(selectedDeskId);
+  renderLiveControls();
+  renderStatus();
 
   renderStationButtons(stationBarEl, view, selectedDeskId, (deskId) =>
     selectDesk(deskId, true),
@@ -117,6 +164,10 @@ function renderAll(): void {
     selectedDeskId,
     (deskId) => selectDesk(deskId, true),
   );
+
+  // The room comes last so the HTML view never depends on the canvas
+  roomController.updateView(view);
+  roomController.setSelectedDesk(selectedDeskId);
 }
 
 function selectDesk(deskId: DeskId, shouldAnnounce: boolean): void {
@@ -132,18 +183,47 @@ function selectDesk(deskId: DeskId, shouldAnnounce: boolean): void {
   }
 }
 
-fixtureSelect.addEventListener('change', () => {
-  currentFixtureId = fixtureSelect.value;
-  currentView = deriveOfficeView(getFixtureById(currentFixtureId));
+function showCurrentState(): void {
+  currentView = deriveOfficeView(currentState());
   renderAll();
+}
+
+function announceState(verb: string): void {
   announce(
-    `Loaded fixture ${currentView.fixtureLabel}. ${
+    `${verb} ${currentView.fixtureLabel}. ${
       currentView.stale
-        ? `Refresh failed. Last verified at ${currentView.lastVerifiedUtc}.`
+        ? `Refresh failed. ${currentView.staleNotice}`
         : `${currentView.readyToInspect.length} ready to inspect, ${currentView.decisionsNeeded.length} decisions needed.`
     }`,
   );
+}
+
+async function refreshLive(): Promise<void> {
+  if (liveRefreshing) return;
+  liveRequested = true;
+  liveRefreshing = true;
+  showCurrentState();
+  announce('Reading GitHub.');
+  await liveSource.refresh();
+  liveRefreshing = false;
+  // The viewer may have switched to a fixture while GitHub was answering
+  if (isLive()) {
+    showCurrentState();
+    announceState('Refreshed');
+  }
+}
+
+fixtureSelect.addEventListener('change', () => {
+  currentFixtureId = fixtureSelect.value;
+  if (isLive() && !liveRequested) {
+    void refreshLive();
+    return;
+  }
+  showCurrentState();
+  if (!(isLive() && liveRefreshing)) announceState('Loaded');
 });
+
+refreshBtn.addEventListener('click', () => void refreshLive());
 
 motionToggleBtn.addEventListener('click', () => {
   motionPausedByUser = !isMotionReduced();
