@@ -265,6 +265,35 @@ button:hover {
   color: var(--text-muted);
 }
 
+.repo-picker {
+  display: grid;
+  gap: 0.6rem;
+  margin-block-end: 1.25rem;
+}
+
+.repo-picker h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.repo-picker select {
+  max-inline-size: min(100%, 24rem);
+}
+
+.repo-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.repo-links a {
+  color: var(--accent);
+}
+
 .station-bar {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
