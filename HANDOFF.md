@@ -1,7 +1,7 @@
-# T-006 is closed
+# T-007 plan p1 is waiting for Astra's verdict
 
-- Task: T-006, List only selected repositories
-- Head: a56eb4e6ebdc65dd39a4c1c0dc55fd01757e96be, merged into `main` by Yuvaraj through PR #4 as 3c07503c9e8f0dd5f29fb27775abf59f9fed8802
-- Changed: Astra's four verdicts are saved in `reviews/astra/T-006/`, and the board says merged. Yuvaraj accepted the T-005 and T-006 lessons, which are in `MEMORY.md`. The Worker is deployed, and Yuvaraj reported that the picker works on the live app. Cloudflare preview builds are off, so only `main` builds.
-- Test results: `Unit tests`, `Acceptance tests` and the Cloudflare build passed on the merge commit
-- Next: T-007, Authenticate all office reads, starts with Astra's failing acceptance tests.
+- Task: T-007, Authenticate all office reads
+- Head: 03fc1b96b73740910cc39c04e4fe4110cf1ccad8 on `task/T-007-authenticated-reads`
+- Changed: Astra's failing acceptance tests are on the task branch, unchanged from Astra's commit 0eca64b1bfec61f87f5580768165cadea764a498, and the plan is in `plans/T-007.md`. No app code yet.
+- Test results: at that head, the 21 acceptance tests for T-007 fail as intended, and the 170 existing tests and both type checks pass
+- Next: Astra answers PLAN OK or PLAN CHANGES on revision p1. The builder starts only after PLAN OK.
