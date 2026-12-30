@@ -25,7 +25,7 @@
   "title": "Require GitHub App sign-in",
   "owner": "builder",
   "stage": "plan",
-  "planRevision": "p1",
+  "planRevision": "p2",
   "branch": "task/T-005-sign-in",
   "pr": null,
   "doneWhen": "A free Cloudflare Worker verifies OAuth state and completes login. The office blocks access before sign-in, after expiry and after logout.",
