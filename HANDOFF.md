@@ -1,7 +1,7 @@
-# T-007 is approved and waits for Yuvaraj's merge decision
+# T-007 is closed
 
 - Task: T-007, Authenticate all office reads
-- Head: 1dcc5fd37541b5275ef983cc8fddd62eea672f34 on `task/T-007-authenticated-reads`, PR #5 into `main`
-- Changed: Astra approved this exact head in verdict 3. The code is unchanged since then.
-- Test results: at that head, all 245 tests pass (48 acceptance, 197 unit), and the strict type checks and the build succeed. Live with the real GitHub is not tested yet; it needs the deployed Worker.
-- Next: Yuvaraj decides on the merge, then checks Live on the deployed app. The T-007 lesson is accepted and in `MEMORY.md`.
+- Head: 1dcc5fd37541b5275ef983cc8fddd62eea672f34, merged into `main` by Yuvaraj through PR #5 as 1b40c71df3e5910266e99252885cbd033077cc94
+- Changed: the board says merged. The Worker is deployed, and Yuvaraj's screenshots show Live reading this repository with the real GitHub: verified at 14:47 UTC, 4858 of 5000 requests left after a refresh.
+- Test results: `Unit tests`, `Acceptance tests` and the Cloudflare build passed on the merge commit
+- Next: T-008, Support any roster and reviewer, starts with Astra's failing acceptance tests.

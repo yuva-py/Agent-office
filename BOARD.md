@@ -58,7 +58,7 @@
   "id": "T-007",
   "title": "Authenticate all office reads",
   "owner": "builder",
-  "stage": "review",
+  "stage": "merged",
   "planRevision": "p1",
   "branch": "task/T-007-authenticated-reads",
   "pr": 5,
