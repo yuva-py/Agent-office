@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agent Office · M0b Fixture Room</title>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link visually-hidden">
+      Skip to main content
+    </a>
+
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">M0b</span>
+        <div>
+          <h1 id="main-content" tabindex="-1">Agent Office</h1>
+          <p id="fixture-description" class="brand-subtitle"></p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="control-group">
+          <label for="fixture-select">Sample state</label>
+          <select id="fixture-select" name="fixture"></select>
+        </div>
+
+        <button id="motion-toggle" type="button" class="btn-secondary">
+          Pause room motion
+        </button>
+
+        <span id="refresh-meta" class="status-pill status-pill--ok"></span>
+      </div>
+    </header>
+
+    <main class="page-main">
+      <div id="stale-banner" class="stale-banner" role="alert" hidden></div>
+
+      <div class="workspace-grid">
+        <section class="room-section">
+          <div class="section-header">
+            <h2 id="room-heading">2D Pixel Office</h2>
+            <p class="section-hint">
+              Click a desk in the room or select one below with Tab / Arrow keys.
+            </p>
+          </div>
+
+          <div
+            id="station-bar"
+            class="station-bar"
+            role="group"
+            aria-label="Office desks and stations"
+          ></div>
+
+          <div class="canvas-frame">
+            <div
+              id="phaser-root"
+              class="phaser-root"
+              role="img"
+              aria-label="Interactive 2D pixel office showing Builder, Second builder, Astra, Meeting table, and Boss's office. Use the station buttons above or the text view below for full keyboard access."
+            ></div>
+          </div>
+        </section>
+
+        <aside
+          id="detail-panel"
+          class="detail-panel"
+          aria-label="Selected desk details"
+        ></aside>
+      </div>
+
+      <section class="text-view-section">
+        <div class="section-header">
+          <h2 id="text-view-heading">Text View (Same Office State)</h2>
+          <p class="section-hint">
+            Driven by the same pure state snapshot as the pixel room. No GitHub
+            calls, no tokens.
+          </p>
+        </div>
+
+        <div id="queues-summary" class="queues-grid"></div>
+
+        <div class="table-wrap">
+          <table class="office-table">
+            <caption>
+              Current status, test lamp, next-action line, and next person for
+              every station in the office
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Desk / Station</th>
+                <th scope="col">Task</th>
+                <th scope="col">Test lamp</th>
+                <th scope="col">Next action</th>
+                <th scope="col">Next person</th>
+                <th scope="col">Details</th>
+              </tr>
+            </thead>
+            <tbody id="text-view-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="page-footer">
+      <p>
+        Agent Office · Spec v0.4 · Milestone M0b (local JSON fixtures only)
+      </p>
+    </footer>
+
+    <div
+      id="live-announcer"
+      class="visually-hidden"
+      aria-live="polite"
+      aria-atomic="true"
+    ></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

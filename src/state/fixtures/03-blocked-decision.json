@@ -1,0 +1,162 @@
+{
+  "id": "blocked-decision",
+  "label": "3. Blocked on a decision for Yuvaraj",
+  "description": "T-004 is waiting on a creative decision from Yuvaraj; T-005 passes on an approved head and is ready to inspect.",
+  "repo": "yuvaraj/agent-office",
+  "repoUrl": "https://github.com/yuvaraj/agent-office",
+  "refresh": {
+    "status": "ok",
+    "lastVerifiedAt": "2026-12-30T10:30:00Z",
+    "snapshotAt": "2026-12-30T10:30:00Z"
+  },
+  "desks": [
+    {
+      "id": "builder",
+      "label": "Builder",
+      "occupant": "Claude Code",
+      "role": "builder",
+      "enabled": true
+    },
+    {
+      "id": "second-builder",
+      "label": "Second builder",
+      "occupant": "Antigravity",
+      "role": "second-builder",
+      "enabled": true
+    },
+    {
+      "id": "astra",
+      "label": "Astra",
+      "occupant": "Reviewer",
+      "role": "reviewer",
+      "enabled": true
+    },
+    {
+      "id": "meeting-table",
+      "label": "Meeting table",
+      "occupant": "Review queue",
+      "role": "meeting-table",
+      "enabled": true
+    },
+    {
+      "id": "boss-office",
+      "label": "Boss's office",
+      "occupant": "Yuvaraj",
+      "role": "boss-office",
+      "enabled": true
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-004",
+      "title": "Empty desk display layout",
+      "owner": "builder",
+      "stage": "blocked",
+      "branch": "task/T-004-empty-desk",
+      "pr": {
+        "number": 18,
+        "url": "https://github.com/yuvaraj/agent-office/pull/18",
+        "headSha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+        "baseBranch": "main",
+        "draft": true,
+        "mergeable": true,
+        "merged": false
+      },
+      "doneWhen": "Empty desks render with Yuvaraj's chosen compact or detailed card style.",
+      "blocker": {
+        "owner": "Yuvaraj",
+        "question": "Compact or detailed empty desk?",
+        "since": "2026-12-30T07:30:00Z",
+        "resumeStage": "building"
+      },
+      "latestCommit": {
+        "sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+        "message": "Draft both compact and detailed empty desk states",
+        "at": "2026-12-30T07:25:00Z"
+      },
+      "checks": [
+        {
+          "name": "Unit tests",
+          "status": "pass",
+          "detail": "14 passed"
+        }
+      ],
+      "verdicts": [
+        {
+          "task": "T-004",
+          "sequence": 1,
+          "kind": "plan",
+          "verdict": "PLAN_OK",
+          "planRevision": "p1",
+          "reviewer": "astra",
+          "publishedBy": "yuvaraj",
+          "at": "2026-12-30T07:05:00Z"
+        }
+      ],
+      "planRevision": "p1",
+      "startedAt": "2026-12-30T07:00:00Z"
+    },
+    {
+      "id": "T-005",
+      "title": "Show ready-to-inspect PR badge",
+      "owner": "second-builder",
+      "stage": "review",
+      "branch": "task/T-005-ready-badge",
+      "pr": {
+        "number": 19,
+        "url": "https://github.com/yuvaraj/agent-office/pull/19",
+        "headSha": "9d3e11a7c4b82e5091fa0c23781be40562ac5005",
+        "baseBranch": "main",
+        "draft": false,
+        "mergeable": true,
+        "merged": false
+      },
+      "doneWhen": "PR badge displays exact short SHA and passes accessibility contrast checks.",
+      "blocker": null,
+      "latestCommit": {
+        "sha": "9d3e11a7c4b82e5091fa0c23781be40562ac5005",
+        "message": "Add high-contrast status label to PR badge",
+        "at": "2026-12-30T09:40:00Z"
+      },
+      "checks": [
+        {
+          "name": "Unit tests",
+          "status": "pass",
+          "detail": "16 passed"
+        },
+        {
+          "name": "Acceptance tests",
+          "status": "pass",
+          "detail": "5 passed"
+        }
+      ],
+      "verdicts": [
+        {
+          "task": "T-005",
+          "sequence": 1,
+          "kind": "plan",
+          "verdict": "PLAN_OK",
+          "planRevision": "p1",
+          "reviewer": "astra",
+          "publishedBy": "yuvaraj",
+          "at": "2026-12-30T08:10:00Z"
+        },
+        {
+          "task": "T-005",
+          "sequence": 2,
+          "kind": "code",
+          "verdict": "APPROVED",
+          "pr": 19,
+          "headSha": "9d3e11a7c4b82e5091fa0c23781be40562ac5005",
+          "planRevision": "p1",
+          "reviewer": "astra",
+          "publishedBy": "yuvaraj",
+          "at": "2026-12-30T09:55:00Z",
+          "lesson": "Always pair test lamp colour with a visible text label."
+        }
+      ],
+      "planRevision": "p1",
+      "startedAt": "2026-12-30T08:00:00Z"
+    }
+  ]
+}

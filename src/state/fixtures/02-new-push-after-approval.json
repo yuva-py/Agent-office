@@ -1,0 +1,127 @@
+{
+  "id": "new-push-after-approval",
+  "label": "2. New push after Astra approved",
+  "description": "Builder pushed c08eb91 after Astra approved 7aa31c2. The old verdict stays visible as history and Astra owns the next review.",
+  "repo": "yuvaraj/agent-office",
+  "repoUrl": "https://github.com/yuvaraj/agent-office",
+  "refresh": {
+    "status": "ok",
+    "lastVerifiedAt": "2026-12-30T10:28:00Z",
+    "snapshotAt": "2026-12-30T10:28:00Z"
+  },
+  "desks": [
+    {
+      "id": "builder",
+      "label": "Builder",
+      "occupant": "Claude Code",
+      "role": "builder",
+      "enabled": true
+    },
+    {
+      "id": "second-builder",
+      "label": "Second builder",
+      "occupant": "Antigravity",
+      "role": "second-builder",
+      "enabled": false
+    },
+    {
+      "id": "astra",
+      "label": "Astra",
+      "occupant": "Reviewer",
+      "role": "reviewer",
+      "enabled": true
+    },
+    {
+      "id": "meeting-table",
+      "label": "Meeting table",
+      "occupant": "Review queue",
+      "role": "meeting-table",
+      "enabled": true
+    },
+    {
+      "id": "boss-office",
+      "label": "Boss's office",
+      "occupant": "Yuvaraj",
+      "role": "boss-office",
+      "enabled": true
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-004",
+      "title": "Show the last commit",
+      "owner": "builder",
+      "stage": "review",
+      "branch": "task/T-004-last-commit",
+      "pr": {
+        "number": 18,
+        "url": "https://github.com/yuvaraj/agent-office/pull/18",
+        "headSha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+        "baseBranch": "main",
+        "draft": false,
+        "mergeable": true,
+        "merged": false
+      },
+      "doneWhen": "Formats empty history as 'No commits yet' and multiline commits as first line, short SHA and age.",
+      "blocker": null,
+      "latestCommit": {
+        "sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+        "message": "Trim trailing carriage return in commit subject line",
+        "at": "2026-12-30T10:20:00Z"
+      },
+      "checks": [
+        {
+          "name": "Unit tests",
+          "status": "pass",
+          "detail": "14 passed"
+        },
+        {
+          "name": "Acceptance tests",
+          "status": "pass",
+          "detail": "6 passed"
+        }
+      ],
+      "verdicts": [
+        {
+          "task": "T-004",
+          "sequence": 1,
+          "kind": "plan",
+          "verdict": "PLAN_OK",
+          "planRevision": "p1",
+          "reviewer": "astra",
+          "publishedBy": "yuvaraj",
+          "at": "2026-12-29T09:15:00Z"
+        },
+        {
+          "task": "T-004",
+          "sequence": 2,
+          "kind": "code",
+          "verdict": "CHANGES",
+          "pr": 18,
+          "headSha": "5b12f900a1d4e8902c417b9031f2a01988cd2001",
+          "planRevision": "p1",
+          "reviewer": "astra",
+          "publishedBy": "yuvaraj",
+          "at": "2026-12-29T09:45:00Z",
+          "note": "Handle empty repository fixture."
+        },
+        {
+          "task": "T-004",
+          "sequence": 3,
+          "kind": "code",
+          "verdict": "APPROVED",
+          "pr": 18,
+          "headSha": "7aa31c29f8103be4d29a087c11e39a7d6f5c1004",
+          "planRevision": "p1",
+          "reviewer": "astra",
+          "publishedBy": "yuvaraj",
+          "at": "2026-12-29T10:07:00Z",
+          "lesson": "Include an empty repository in commit history fixtures."
+        }
+      ],
+      "planRevision": "p1",
+      "startedAt": "2026-12-29T09:00:00Z",
+      "reviewRequestedAt": "2026-12-30T10:22:00Z"
+    }
+  ]
+}

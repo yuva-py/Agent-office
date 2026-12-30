@@ -1,0 +1,104 @@
+{
+  "id": "refresh-failed",
+  "label": "4. Refresh failed (stale state)",
+  "description": "Refresh failed while PR #18 was previously ready. Stale data never looks clear and the queue is marked unavailable.",
+  "repo": "yuvaraj/agent-office",
+  "repoUrl": "https://github.com/yuvaraj/agent-office",
+  "refresh": {
+    "status": "failed",
+    "lastVerifiedAt": "2026-12-30T10:42:00Z",
+    "snapshotAt": "2026-12-30T10:55:00Z",
+    "error": "Could not verify mailbox snapshot (simulated offline failure)."
+  },
+  "desks": [
+    {
+      "id": "builder",
+      "label": "Builder",
+      "occupant": "Claude Code",
+      "role": "builder",
+      "enabled": true
+    },
+    {
+      "id": "second-builder",
+      "label": "Second builder",
+      "occupant": "Antigravity",
+      "role": "second-builder",
+      "enabled": true
+    },
+    {
+      "id": "astra",
+      "label": "Astra",
+      "occupant": "Reviewer",
+      "role": "reviewer",
+      "enabled": true
+    },
+    {
+      "id": "meeting-table",
+      "label": "Meeting table",
+      "occupant": "Review queue",
+      "role": "meeting-table",
+      "enabled": true
+    },
+    {
+      "id": "boss-office",
+      "label": "Boss's office",
+      "occupant": "Yuvaraj",
+      "role": "boss-office",
+      "enabled": true
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-004",
+      "title": "Show the last commit",
+      "owner": "builder",
+      "stage": "review",
+      "branch": "task/T-004-last-commit",
+      "pr": {
+        "number": 18,
+        "url": "https://github.com/yuvaraj/agent-office/pull/18",
+        "headSha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+        "baseBranch": "main",
+        "draft": false,
+        "mergeable": true,
+        "merged": false
+      },
+      "doneWhen": "Formats empty history as 'No commits yet' and multiline commits as first line, short SHA and age.",
+      "blocker": null,
+      "latestCommit": {
+        "sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+        "message": "Trim trailing carriage return in commit subject line",
+        "at": "2026-12-30T10:20:00Z"
+      },
+      "checks": [
+        {
+          "name": "Unit tests",
+          "status": "pass",
+          "detail": "14 passed"
+        },
+        {
+          "name": "Acceptance tests",
+          "status": "pass",
+          "detail": "6 passed"
+        }
+      ],
+      "verdicts": [
+        {
+          "task": "T-004",
+          "sequence": 4,
+          "kind": "code",
+          "verdict": "APPROVED",
+          "pr": 18,
+          "headSha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+          "planRevision": "p1",
+          "reviewer": "astra",
+          "publishedBy": "yuvaraj",
+          "at": "2026-12-30T10:35:00Z",
+          "lesson": "Include an empty repository in commit history fixtures."
+        }
+      ],
+      "planRevision": "p1",
+      "startedAt": "2026-12-29T09:00:00Z"
+    }
+  ]
+}

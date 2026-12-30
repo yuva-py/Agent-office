@@ -1,0 +1,154 @@
+{
+  "id": "builder-working",
+  "label": "1. Builder working on T-004",
+  "description": "Builder is fixing a failing acceptance check on T-004; Second builder's T-003 is merged and waiting on a recorded lesson.",
+  "repo": "yuvaraj/agent-office",
+  "repoUrl": "https://github.com/yuvaraj/agent-office",
+  "refresh": {
+    "status": "ok",
+    "lastVerifiedAt": "2026-12-30T10:15:00Z",
+    "snapshotAt": "2026-12-30T10:15:00Z"
+  },
+  "desks": [
+    {
+      "id": "builder",
+      "label": "Builder",
+      "occupant": "Claude Code",
+      "role": "builder",
+      "enabled": true
+    },
+    {
+      "id": "second-builder",
+      "label": "Second builder",
+      "occupant": "Antigravity",
+      "role": "second-builder",
+      "enabled": true
+    },
+    {
+      "id": "astra",
+      "label": "Astra",
+      "occupant": "Reviewer",
+      "role": "reviewer",
+      "enabled": true
+    },
+    {
+      "id": "meeting-table",
+      "label": "Meeting table",
+      "occupant": "Review queue",
+      "role": "meeting-table",
+      "enabled": true
+    },
+    {
+      "id": "boss-office",
+      "label": "Boss's office",
+      "occupant": "Yuvaraj",
+      "role": "boss-office",
+      "enabled": true
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-004",
+      "title": "Show the last commit",
+      "owner": "builder",
+      "stage": "building",
+      "branch": "task/T-004-last-commit",
+      "pr": {
+        "number": 18,
+        "url": "https://github.com/yuvaraj/agent-office/pull/18",
+        "headSha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+        "baseBranch": "main",
+        "draft": false,
+        "mergeable": true,
+        "merged": false
+      },
+      "doneWhen": "Formats empty history as 'No commits yet' and multiline commits as first line, short SHA and age.",
+      "blocker": null,
+      "latestCommit": {
+        "sha": "c08eb914d5f29c81a4e93017d8b41c2d9a81f004",
+        "message": "Format first line and short SHA for commit summary",
+        "at": "2026-12-30T09:58:00Z"
+      },
+      "checks": [
+        {
+          "name": "Unit tests",
+          "status": "pass",
+          "detail": "12 passed"
+        },
+        {
+          "name": "Empty history",
+          "status": "fail",
+          "detail": "Expected 'No commits yet' when commits array is empty"
+        }
+      ],
+      "verdicts": [
+        {
+          "task": "T-004",
+          "sequence": 1,
+          "kind": "plan",
+          "verdict": "PLAN_OK",
+          "planRevision": "p1",
+          "reviewer": "astra",
+          "publishedBy": "yuvaraj",
+          "at": "2026-12-30T08:30:00Z"
+        }
+      ],
+      "planRevision": "p1",
+      "startedAt": "2026-12-30T08:00:00Z"
+    },
+    {
+      "id": "T-003",
+      "title": "Render UTC timestamp helper",
+      "owner": "second-builder",
+      "stage": "merged",
+      "branch": "task/T-003-utc-helper",
+      "pr": {
+        "number": 14,
+        "url": "https://github.com/yuvaraj/agent-office/pull/14",
+        "headSha": "4e19a02bc8d71a6f30e2491b7c54e82190ab3003",
+        "baseBranch": "main",
+        "draft": false,
+        "mergeable": true,
+        "merged": true,
+        "mergedAt": "2026-12-30T09:10:00Z"
+      },
+      "doneWhen": "Formats ISO timestamps into HH:MM UTC without local timezone drift.",
+      "blocker": null,
+      "latestCommit": {
+        "sha": "4e19a02bc8d71a6f30e2491b7c54e82190ab3003",
+        "message": "Pad single-digit UTC hours and minutes",
+        "at": "2026-12-30T08:50:00Z"
+      },
+      "checks": [
+        {
+          "name": "Unit tests",
+          "status": "pass",
+          "detail": "8 passed"
+        },
+        {
+          "name": "Acceptance tests",
+          "status": "pass",
+          "detail": "4 passed"
+        }
+      ],
+      "verdicts": [
+        {
+          "task": "T-003",
+          "sequence": 1,
+          "kind": "code",
+          "verdict": "APPROVED",
+          "pr": 14,
+          "headSha": "4e19a02bc8d71a6f30e2491b7c54e82190ab3003",
+          "planRevision": "p1",
+          "reviewer": "astra",
+          "publishedBy": "yuvaraj",
+          "at": "2026-12-30T09:02:00Z",
+          "lesson": "Always test UTC formatting under a non-UTC local offset."
+        }
+      ],
+      "planRevision": "p1",
+      "lessonRecorded": false,
+      "startedAt": "2026-12-29T16:00:00Z"
+    }
+  ]
+}

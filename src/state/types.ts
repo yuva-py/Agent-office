@@ -1,0 +1,130 @@
+export type BoardStage =
+  | 'todo'
+  | 'tests'
+  | 'plan'
+  | 'building'
+  | 'review'
+  | 'changes'
+  | 'blocked'
+  | 'merged'
+  | 'cancelled';
+
+export type DeskId =
+  | 'builder'
+  | 'second-builder'
+  | 'astra'
+  | 'meeting-table'
+  | 'boss-office';
+
+export type DeskRole =
+  | 'builder'
+  | 'second-builder'
+  | 'reviewer'
+  | 'meeting-table'
+  | 'boss-office';
+
+export type TaskOwner = 'builder' | 'second-builder';
+
+export type NextPerson =
+  | 'Builder'
+  | 'Second builder'
+  | 'Astra'
+  | 'Yuvaraj'
+  | 'Viewer'
+  | 'None';
+
+export type CheckStatus = 'pass' | 'fail' | 'pending' | 'skipped';
+
+export type VerdictKind = 'plan' | 'code';
+
+export type VerdictValue = 'PLAN_OK' | 'PLAN_CHANGES' | 'APPROVED' | 'CHANGES';
+
+export interface Desk {
+  id: DeskId;
+  label: string;
+  occupant: string;
+  role: DeskRole;
+  enabled: boolean;
+}
+
+export interface TaskBlocker {
+  owner: 'Yuvaraj' | 'Astra' | 'Builder' | 'Second builder';
+  question: string;
+  since: string; // ISO-8601 UTC timestamp
+  resumeStage?: BoardStage;
+}
+
+export interface CommitInfo {
+  sha: string;
+  message: string;
+  at: string; // ISO-8601 UTC timestamp
+}
+
+export interface CheckRun {
+  name: string;
+  status: CheckStatus;
+  url?: string;
+  detail?: string;
+}
+
+export interface PullRequestInfo {
+  number: number;
+  url: string;
+  headSha: string;
+  baseBranch: string;
+  draft?: boolean;
+  mergeable?: boolean | null;
+  merged?: boolean;
+  mergedAt?: string;
+}
+
+export interface Verdict {
+  task: string;
+  sequence: number;
+  kind: VerdictKind;
+  verdict: VerdictValue;
+  pr?: number;
+  headSha?: string;
+  planRevision?: string;
+  reviewer: string;
+  publishedBy: string;
+  at: string; // ISO-8601 UTC timestamp
+  lesson?: string;
+  note?: string;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  owner: TaskOwner;
+  stage: BoardStage;
+  branch: string;
+  pr: PullRequestInfo | null;
+  doneWhen: string;
+  blocker: TaskBlocker | null;
+  latestCommit: CommitInfo | null;
+  checks: CheckRun[];
+  verdicts: Verdict[];
+  planRevision?: string;
+  lessonRecorded?: boolean;
+  startedAt: string; // ISO-8601 UTC timestamp
+  reviewRequestedAt?: string; // ISO-8601 UTC timestamp
+}
+
+export interface RefreshState {
+  status: 'ok' | 'failed';
+  lastVerifiedAt: string; // ISO-8601 UTC timestamp
+  snapshotAt: string; // ISO-8601 UTC timestamp for deterministic relative timing
+  error?: string;
+}
+
+export interface OfficeState {
+  id: string;
+  label: string;
+  description: string;
+  repo: string;
+  repoUrl: string;
+  refresh: RefreshState;
+  desks: Desk[];
+  tasks: Task[];
+}
