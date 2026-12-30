@@ -8,11 +8,12 @@ Branch `task/T-005-sign-in`, built from plan p2 after Astra's PLAN OK. Next: Ast
 - **Session**: there is no session store. The cookie holds the token, login and expiry sealed with AES-GCM, under a key derived from `GITHUB_CLIENT_SECRET`. Replacing that secret signs everyone out. Sessions last 8 hours; there is no refresh.
 - **State**: one Durable Object per sign-in, kept for 10 minutes. It reads and deletes the state without an `await`, so only one request can use it. The state must also match the cookie of the browser that started.
 - **Sign-out**: the Worker cancels the token at GitHub and clears the cookie. If GitHub does not confirm, the browser is still signed out and the page says so.
+- **Several windows**: a sign-out is broadcast to every open office window (`src/gate.ts`), and each hides the office at once and then reloads. The visibility check stays as a second safeguard.
 - **The lock covers the page only.** The room code loads after sign-in, but it is public code, and GitHub is still read anonymously until T-007.
 - **Logs are off** in `wrangler.jsonc` on purpose, so sign-in requests are not recorded.
 - **`worker/env.d.ts` is generated.** Run `npx wrangler types worker/env.d.ts --include-runtime=false` after changing `wrangler.jsonc`.
 - **Running it locally**: `npm run dev` now shows only the locked page, because it has no Worker. A real sign-in works only on the deployed address, the one callback URL registered with GitHub.
-- **Verified**: 100 tests pass (11 acceptance, 89 unit), and both strict type checks, the build and a deploy dry run succeed. The race test runs 10 rounds of 20 simultaneous exchanges against the real Durable Object in Cloudflare's local runtime; it failed every time when a 1 ms gap was put between the read and the delete. Chromium was driven through sign-in, cancel, reload, sign-out in two tabs and expiry with a stand-in for GitHub.
+- **Verified**: 105 tests pass (11 acceptance, 94 unit), and both strict type checks, the build and a deploy dry run succeed. The race test runs 10 rounds of 20 simultaneous exchanges against the real Durable Object in Cloudflare's local runtime; it failed every time when a 1 ms gap was put between the read and the delete. Chromium was driven through sign-in, cancel, reload, sign-out with two visible windows and expiry with a stand-in for GitHub.
 - **Not verified yet**: a sign-in with the real GitHub, which needs the deployed Worker.
 
 ---
@@ -86,7 +87,7 @@ Merged in PR #1.
 
 ```bash
 npm install
-npm test        # 100 tests, no network
+npm test        # 105 tests, no network
 npm run build   # both type checks, then vite build
 ```
 
