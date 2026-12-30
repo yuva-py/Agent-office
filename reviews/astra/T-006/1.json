@@ -1,0 +1,11 @@
+{
+  "task": "T-006",
+  "sequence": 1,
+  "kind": "plan",
+  "verdict": "PLAN_OK",
+  "planRevision": "p1",
+  "reviewer": "astra",
+  "publishedBy": "yuvaraj",
+  "at": "2026-12-30T12:58:04Z",
+  "note": "T-006, revision p1 (8e3f185). The plan satisfies all 16 acceptance tests at 37190d3 and addresses all three confirmed decisions: suspended installations, the 50-request limit and in-memory selection until T-007. Pagination, credential isolation, failure handling and stale-selection removal are covered. No blocking findings. Builder may proceed to implementation."
+}

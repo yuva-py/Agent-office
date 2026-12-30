@@ -40,10 +40,10 @@
   "id": "T-006",
   "title": "List only selected repositories",
   "owner": "builder",
-  "stage": "plan",
+  "stage": "review",
   "planRevision": "p1",
   "branch": "task/T-006-repo-picker",
-  "pr": null,
+  "pr": 4,
   "doneWhen": "Users can install or adjust read-only access and pick from repos both they and the installation can access. Empty lists explain how to proceed.",
   "blocker": null
 }
