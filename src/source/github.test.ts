@@ -14,6 +14,8 @@ interface Recorded {
   status?: number;
   headers?: Record<string, string>;
   body: unknown;
+  /** Holds this answer back, so another one arrives first. */
+  after?: Promise<unknown>;
 }
 /** A list is played in order; its last entry repeats. */
 type Responses = Record<string, Recorded | Recorded[]>;
@@ -27,7 +29,7 @@ const CONFIG = {
   mailboxBranch: 'office/mailbox',
   expectedChecks: ['Unit tests', 'Acceptance tests'],
 };
-const PREFIX = 'https://api.github.com/repos/yuva-py/Agent-office';
+const PREFIX = '/auth/repos/yuva-py/Agent-office';
 
 function setup(overrides: Responses = {}) {
   let responses: Responses = { ...(base as Responses), ...overrides };
@@ -46,6 +48,7 @@ function setup(overrides: Responses = {}) {
       const hit = Array.isArray(entry)
         ? entry[Math.min(n, entry.length - 1)]
         : entry;
+      await hit?.after;
       if (!hit) return new Response('{"message":"Not Found"}', { status: 404 });
       return new Response(
         typeof hit.body === 'string' ? hit.body : JSON.stringify(hit.body),
@@ -87,12 +90,13 @@ describe('GitHub source — one consistent snapshot', () => {
       '2026-12-29T09:58:00Z',
     );
 
-    // Read-only, anonymous, and never answered from the browser cache
-    for (const { init } of calls) {
+    // Only through the Worker, without a token here, and never from the cache
+    for (const { path, init } of calls) {
+      expect(base).toHaveProperty([path]);
       expect(init.method ?? 'GET').toBe('GET');
       expect(new Headers(init.headers).has('authorization')).toBe(false);
       expect(init.cache).toBe('no-store');
-      expect(init.credentials).toBe('omit');
+      expect(init.credentials).toBe('same-origin');
     }
   });
 
@@ -198,7 +202,7 @@ describe('GitHub source — one consistent snapshot', () => {
     expect((await source.refresh()).refresh.status).toBe('ok');
   });
 
-  it('keeps the last verified time through a 403 rate limit, backs off, then recovers', async () => {
+  it('keeps the last verified time through a rate limit, backs off, then recovers', async () => {
     const { source, view, play, calls } = setup();
     expect((await view()).readyToInspect).toHaveLength(1);
 
@@ -214,7 +218,7 @@ describe('GitHub source — one consistent snapshot', () => {
     expect(limited.refreshError).toBe(
       'GitHub rate limit reached. Try again after 11:10 UTC.',
     );
-    expect(source.rateLimit()).toMatchObject({ limit: 60, remaining: 0 });
+    expect(source.rateLimit()).toMatchObject({ limit: 5000, remaining: 0 });
 
     // No requests at all until GitHub's reset time
     play({}, '2026-12-29T11:00:00Z');
@@ -225,6 +229,75 @@ describe('GitHub source — one consistent snapshot', () => {
     const recovered = await view();
     expect(recovered.lastVerifiedUtc).toBe('11:11 UTC');
     expect(recovered.readyToInspect).toHaveLength(1);
+  });
+
+  it.each([
+    [401, /sign-in has ended/],
+    [403, /can no longer be read/],
+  ])('forgets everything it read once the Worker answers %i', async (status, reason) => {
+    const { source, view, play, calls } = setup();
+    await view();
+    const refused = { status, body: { error: 'refused' } };
+    play({ '/git/ref/heads/office/mailbox': refused }, '2026-12-29T10:50:00Z');
+    expect((await view()).refreshError).toMatch(reason);
+    expect(source.current().tasks).toEqual([]);
+
+    // Files and commits that were kept in memory are read again
+    play({}, '2026-12-29T10:51:00Z');
+    expect((await view()).readyToInspect).toHaveLength(1);
+    expect(calls.map(({ path }) => path)).toContain(BOARD_PATH);
+  });
+
+  // The mailbox and the pull request are read together at the end of a refresh
+  const MAILBOX_PATH = '/git/ref/heads/office/mailbox';
+  const lastReads = (mailbox: Recorded, pull: Recorded): Responses => ({
+    [MAILBOX_PATH]: [(base as Responses)[MAILBOX_PATH] as Recorded, mailbox],
+    '/pulls/18': [(base as Responses)['/pulls/18'] as Recorded, pull],
+  });
+  const later = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it.each([
+    [502, 403, /can no longer be read/],
+    [502, 401, /sign-in has ended/],
+    [429, 403, /can no longer be read/],
+    [403, 502, /can no longer be read/],
+  ])(
+    'forgets everything when parallel reads answer %i and then %i',
+    async (first, second, reason) => {
+      const { source, view, play, calls } = setup();
+      await view();
+      const early = { status: first, body: {} };
+      const late = { status: second, body: {}, after: later() };
+      play(lastReads(late, early), '2026-12-29T10:50:00Z');
+      expect((await view()).refreshError).toMatch(reason);
+      expect(source.current().tasks).toEqual([]);
+
+      play({}, '2026-12-29T11:50:00Z');
+      expect((await view()).readyToInspect).toHaveLength(1);
+      expect(calls.map(({ path }) => path)).toContain(BOARD_PATH);
+    },
+  );
+
+  it('keeps cached files after a failure that is not about access', async () => {
+    const { source, view, play, calls } = setup();
+    await view();
+    const failed = { status: 502, body: {} };
+    play(lastReads({ ...failed, after: later() }, failed), '2026-12-29T10:50:00Z');
+    expect((await view()).refreshError).toMatch(/complete answer/);
+    expect(source.current().tasks).toHaveLength(1);
+    play({}, '2026-12-29T10:51:00Z');
+    await view();
+    expect(calls.map(({ path }) => path)).not.toContain(BOARD_PATH);
+  });
+
+  it('counts a denial whose body never arrives', async () => {
+    const answers = [Response.json({}, { status: 502 })];
+    const broken = new ReadableStream({ start: (c) => c.error(new Error('cut')) });
+    const source = createGitHubSource(CONFIG, {
+      fetch: async () => answers.pop() ?? new Response(broken, { status: 403 }),
+    });
+    await source.refresh();
+    expect((await source.refresh()).refresh.error).toMatch(/can no longer be read/);
   });
 
   it('treats a partial refresh as unverified', async () => {

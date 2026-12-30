@@ -1,8 +1,25 @@
 # HANDOFF — Agent Office
 
-## T-006: List only selected repositories
+## T-007: Authenticate all office reads
 
-Branch `task/T-006-repo-picker`, built from plan p1 after Astra's PLAN OK. Next: Astra reviews the PR head, Yuvaraj decides on the merge.
+Branch `task/T-007-authenticated-reads`, built from plan p1 after Astra's PLAN OK. Next: Astra reviews the PR head, Yuvaraj decides on the merge.
+
+- **Route**: `GET /auth/repos/<owner>/<repo>/<read>` (`worker/reads.ts`) allows six exact reads: branch ref, recursive tree, blob, commit, pull request and check runs. Anything else gets 404 before GitHub is contacted. A new kind of read must be added to that list.
+- **Access**: checked at GitHub before every read, never cached. Only the list of the installation that belongs to the repository's owner is read, so a check usually costs 2 requests.
+- **Cost**: each read is about 3 GitHub requests. The office's own board took 47 reads (about 141 requests) for a first refresh and 30 (about 90) for a repeat, out of 5,000 an hour.
+- **Answers**: only the body, the quota and `retry-after` are passed on. Files are sent as `text/plain` with `nosniff`, so a file from a repository cannot run as a page here. Any rate limit gives 429, also during the access check.
+- **Live** (`src/source/live.ts`) has one source for the chosen repository. Switching drops the old one, and its late answers are ignored. Without a choice nothing is read.
+- **Lost access**: any 401 or 403 removes the tasks and cached files from memory at once. Reads run side by side, so a failed refresh waits for every open answer, and a denial outweighs other failures whichever came first.
+- **No anonymous reads are left.** `owner` and `repo` are gone from `office.config.json`. `mailboxBranch` and `expectedChecks` apply to every repository until T-012.
+- **`src/office.ts` holds its own `document` and `window`**: Astra's picker test removes the fake page while the last answer is still being drawn.
+- **Verified**: 245 tests pass (48 acceptance, 197 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium with a stand-in for the Worker.
+- **Not verified yet**: Live with the real GitHub through the deployed Worker.
+
+---
+
+## Earlier: T-006 (List only selected repositories)
+
+Merged in PR #4.
 
 - **Route**: `GET /auth/repositories` (`worker/repositories.ts`) reads every installation and every page with the user's own token and returns `account`, `manageUrl` and full `owner/name` identifiers. The token stays in the Worker.
 - **All or nothing**: 401 `signed-out`, 403 `revoked` or 502 `failed`, never a partial list. GitHub's 403 counts as a rate limit only with a zero quota, a `retry-after` header or a rate-limit message.
@@ -10,11 +27,11 @@ Branch `task/T-006-repo-picker`, built from plan p1 after Astra's PLAN OK. Next:
 - **Request limit**: one lookup sends at most 50 GitHub requests, the free Worker limit. Needing more gives 502 with `reason: "too-large"`, which the page explains.
 - **Suspended installations** carry `suspended: true`, keep their manage link and are not read, so other accounts stay usable.
 - **Picker**: `deriveRepoPicker` decides everything shown; `src/source/repositories.ts` keeps the list and choice in memory and ignores answers from older checks; `src/ui/repoPicker.ts` only draws.
-- **The choice does nothing yet.** Live still reads the repo in `office.config.json` until T-007, and saving the choice is T-012. The page says so.
+- **Saving the choice** is T-012.
 - **App link**: `appSlug` in `office.config.json` is `cubicle-exe`. Change it if the GitHub App is renamed.
 - **Verified**: 170 tests pass (27 acceptance, 143 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium through every picker state with a stand-in for the Worker.
 - **Not verified yet**: install, adjust, suspend and revoke with the real GitHub, which needs the deployed Worker. That check also confirms that GitHub's real totals match its lists.
-- **The Cloudflare check fails on this branch, not in the code**: the build passes, then `wrangler preview` stops because `wrangler.jsonc` has no `previews` block. Deploys from `main` use another command.
+- **The Cloudflare check fails on task branches while preview builds are on**: the build passes, then `wrangler preview` stops because `wrangler.jsonc` has no `previews` block. Live counts that as a failed check. Deploys from `main` use another command.
 
 ---
 
@@ -105,7 +122,7 @@ Merged in PR #1.
 
 ```bash
 npm install
-npm test        # 170 tests, no network
+npm test        # 245 tests, no network
 npm run build   # both type checks, then vite build
 ```
 

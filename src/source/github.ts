@@ -395,7 +395,25 @@ function toOfficeState(base: OfficeState, snapshot: Snapshot): OfficeState {
   };
 }
 
-/** Read-only, unauthenticated view of one public repository. */
+/** The Live state before anything was read. */
+export function unreadState(
+  repo: string | null,
+  snapshotAt: string,
+  error: string,
+): OfficeState {
+  return {
+    id: 'live',
+    label: repo ? `Live: ${repo}` : 'Live',
+    description: repo ? `Read-only GitHub data for ${repo}.` : error,
+    repo: repo ?? '',
+    repoUrl: repo ? `https://github.com/${repo}` : 'https://github.com',
+    refresh: { status: 'failed', lastVerifiedAt: null, snapshotAt, error },
+    desks: [...DESKS],
+    tasks: [],
+  };
+}
+
+/** Read-only view of one repository, read through the signed-in Worker. */
 export function createGitHubSource(
   config: GitHubConfig,
   deps: { fetch?: typeof fetch; now?: () => Date } = {},
@@ -409,50 +427,67 @@ export function createGitHubSource(
   let blockedUntil = 0;
   let inFlight: Promise<OfficeState> | null = null;
   // Blobs and commits are addressed by SHA and never change, so re-reading them wastes quota.
-  const immutable = new Map<string, unknown>();
+  let immutable = new Map<string, unknown>();
+  // Reads run side by side, so a refresh must hear every answer before it ends
+  const openReads = new Set<Promise<unknown>>();
+  let denial: GitHubError | null = null;
 
-  const description = `Read-only GitHub data for ${slug}.`;
-  let state: OfficeState = {
-    id: 'live',
-    label: `Live: ${slug}`,
-    description,
-    repo: slug,
-    repoUrl,
-    refresh: {
-      status: 'failed',
-      lastVerifiedAt: null,
-      snapshotAt: now().toISOString(),
-      error: 'Not refreshed yet.',
-    },
-    desks: [...DESKS],
-    tasks: [],
-  };
+  let state = unreadState(slug, now().toISOString(), 'Not refreshed yet.');
+  const { description } = state;
 
   const rateLimitError = () =>
     new GitHubError(
       `GitHub rate limit reached. Try again after ${formatUtcTime(new Date(blockedUntil).toISOString())}.`,
-      403,
+      429,
     );
 
-  async function get(path: string, raw = false): Promise<unknown> {
+  function failure(status: number, path: string): GitHubError {
+    const messages: Record<number, string> = {
+      401: 'Your sign-in has ended. Choose Check again under Your repositories, then sign in.',
+      403: `${slug} can no longer be read. Check the GitHub App’s access under Your repositories.`,
+      502: 'GitHub did not give a complete answer. Try again shortly.',
+    };
+    return new GitHubError(
+      messages[status] ?? `The office answered ${status} for ${path}.`,
+      status,
+    );
+  }
+
+  function get(path: string, raw = false): Promise<unknown> {
+    const read = request(path, raw);
+    openReads.add(read);
+    const close = () => openReads.delete(read);
+    read.then(close, close);
+    return read;
+  }
+
+  /** Lost access outweighs any other failure, whichever answer came first. */
+  function forgetEverything(reason: GitHubError): void {
+    denial ??= reason;
+    immutable = new Map();
+    state = { ...state, tasks: [] };
+  }
+
+  async function request(path: string, raw: boolean): Promise<unknown> {
     if (now().getTime() < blockedUntil) throw rateLimitError();
     let res: Response;
     let body: string;
     try {
-      res = await doFetch(`https://api.github.com/repos/${slug}${path}`, {
+      res = await doFetch(`/auth/repos/${slug}${path}`, {
         headers: {
           Accept: raw
             ? 'application/vnd.github.raw+json'
             : 'application/vnd.github+json',
         },
-        // GitHub allows 60s of browser caching, which would make the head re-check meaningless.
+        // A cached answer would make the head re-check meaningless
         cache: 'no-store',
-        credentials: 'omit',
+        credentials: 'same-origin' /* the session cookie, never a token */,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      body = await res.text();
+      // A refusal counts by its status, even if its body never arrives
+      body = res.ok ? await res.text() : '';
     } catch {
-      throw new GitHubError('Could not reach GitHub.');
+      throw new GitHubError('Could not reach the office server. Check your connection.');
     }
 
     const remaining = res.headers.get('x-ratelimit-remaining');
@@ -467,11 +502,7 @@ export function createGitHubSource(
     if (res.ok) return raw ? body : JSON.parse(body);
 
     const retryAfter = Number(res.headers.get('retry-after'));
-    if (
-      res.status === 429 ||
-      (res.status === 403 &&
-        (remaining === '0' || retryAfter > 0 || /rate limit/i.test(body)))
-    ) {
+    if (res.status === 429) {
       blockedUntil =
         retryAfter > 0
           ? now().getTime() + retryAfter * 1000
@@ -480,10 +511,9 @@ export function createGitHubSource(
             : now().getTime() + DEFAULT_BACKOFF_MS;
       throw rateLimitError();
     }
-    throw new GitHubError(
-      `GitHub answered ${res.status} for ${path}.`,
-      res.status,
-    );
+    const error = failure(res.status, path);
+    if (res.status === 401 || res.status === 403) forgetEverything(error);
+    throw error;
   }
 
   /** Like get, but a 404 is an answer (null) rather than a failure. */
@@ -497,8 +527,10 @@ export function createGitHubSource(
   }
 
   async function getImmutable<T>(path: string, raw = false): Promise<T> {
-    if (!immutable.has(path)) immutable.set(path, await get(path, raw));
-    return immutable.get(path) as T;
+    // A read that ends after access was lost must not fill the new cache
+    const cache = immutable;
+    if (!cache.has(path)) cache.set(path, await get(path, raw));
+    return cache.get(path) as T;
   }
 
   async function readBranchSha(branch: string): Promise<string | null> {
@@ -665,9 +697,13 @@ export function createGitHubSource(
   }
 
   async function runRefresh(): Promise<OfficeState> {
+    denial = null;
     try {
-      state = toOfficeState(state, await readStableSnapshot());
-    } catch (error) {
+      const snapshot = await readStableSnapshot();
+      state = toOfficeState(state, snapshot);
+    } catch (firstError) {
+      await Promise.allSettled(openReads);
+      const error = denial ?? firstError;
       state = {
         ...state,
         // The old mailbox and handoff line would read as current
