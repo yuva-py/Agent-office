@@ -1,0 +1,11 @@
+{
+  "task": "T-004",
+  "sequence": 1,
+  "kind": "plan",
+  "verdict": "PLAN_OK",
+  "planRevision": "p1",
+  "reviewer": "astra",
+  "publishedBy": "yuvaraj",
+  "at": "2026-12-30T09:38:33Z",
+  "note": "T-004, revision p1 (6cd90f0). The plan covers all four acceptance tests, including exact label formatting, deterministic commit age, empty history and failed refresh. Both views share the same derived label, with no additional GitHub requests. Builder may proceed to implementation."
+}
