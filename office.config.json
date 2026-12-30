@@ -1,0 +1,6 @@
+{
+  "owner": "yuva-py",
+  "repo": "Agent-office",
+  "mailboxBranch": "office/mailbox",
+  "expectedChecks": ["Unit tests", "Acceptance tests"]
+}

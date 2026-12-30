@@ -204,7 +204,9 @@ export function renderDetailPanel(
 
   addFact(
     'Last verified',
-    `${view.lastVerifiedUtc} (${view.lastVerifiedIso})`,
+    view.lastVerifiedIso
+      ? `${view.lastVerifiedUtc} (${view.lastVerifiedIso})`
+      : 'Never',
   );
 
   if (view.stale) {
@@ -352,7 +354,9 @@ export function renderDetailPanel(
             ? 'Fail'
             : check.status === 'pending'
               ? 'Pending'
-              : 'Skipped';
+              : check.status === 'missing'
+                ? 'Missing'
+                : 'Skipped';
       li.append(
         createLampBadge(lampColor, label),
         el('span', 'check-name', check.name),

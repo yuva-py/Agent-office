@@ -1,0 +1,20 @@
+{
+  "/commits/7aa31c29f8103be4d29a087c11e39a7d6f5c1004/check-runs?per_page=100": {
+    "body": {
+      "total_count": 1,
+      "check_runs": [
+        {
+          "id": 101,
+          "name": "Unit tests",
+          "head_sha": "7aa31c29f8103be4d29a087c11e39a7d6f5c1004",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/yuva-py/Agent-office/runs/101",
+          "output": {
+            "title": "14 passed"
+          }
+        }
+      ]
+    }
+  }
+}

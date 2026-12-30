@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Agent Office · M0b Fixture Room</title>
+    <title>Agent Office</title>
   </head>
   <body>
     <a href="#main-content" class="skip-link visually-hidden">
@@ -12,7 +12,7 @@
 
     <header class="top-bar">
       <div class="brand">
-        <span class="brand-badge" aria-hidden="true">M0b</span>
+        <span class="brand-badge" aria-hidden="true">M1</span>
         <div>
           <h1 id="main-content" tabindex="-1">Agent Office</h1>
           <p id="fixture-description" class="brand-subtitle"></p>
@@ -29,7 +29,13 @@
           Pause room motion
         </button>
 
+        <button id="refresh-button" type="button" class="btn-secondary" hidden>
+          Refresh
+        </button>
+
         <span id="refresh-meta" class="status-pill status-pill--ok"></span>
+
+        <p id="rate-limit-note" class="section-hint" hidden></p>
       </div>
     </header>
 
@@ -73,8 +79,8 @@
         <div class="section-header">
           <h2 id="text-view-heading">Text View (Same Office State)</h2>
           <p class="section-hint">
-            Driven by the same pure state snapshot as the pixel room. No GitHub
-            calls, no tokens.
+            Driven by the same pure state snapshot as the pixel room. Read-only,
+            no tokens.
           </p>
         </div>
 
@@ -104,7 +110,7 @@
 
     <footer class="page-footer">
       <p>
-        Agent Office · Spec v0.4 · Milestone M0b (local JSON fixtures only)
+        Agent Office · Spec v0.4 · Milestone M1 (fixtures and read-only GitHub)
       </p>
     </footer>
 

@@ -1,0 +1,692 @@
+import type {
+  BoardStage,
+  CheckRun,
+  CheckStatus,
+  CommitInfo,
+  Desk,
+  OfficeState,
+  PullRequestInfo,
+  Task,
+  TaskBlocker,
+  Verdict,
+} from '../state/types';
+import { formatUtcTime } from '../state/view';
+
+export interface GitHubConfig {
+  owner: string;
+  repo: string;
+  mailboxBranch: string;
+  expectedChecks: string[];
+}
+
+export interface RateLimit {
+  limit: number;
+  remaining: number;
+  resetAt: string; // ISO-8601 UTC timestamp
+}
+
+export interface GitHubSource {
+  /** Last known state; unverified until the first refresh succeeds. */
+  current: () => OfficeState;
+  rateLimit: () => RateLimit | null;
+  /** Never rejects: a failed refresh resolves to an unverified state. */
+  refresh: () => Promise<OfficeState>;
+}
+
+type Json = Record<string, unknown>;
+
+interface BoardRecord {
+  task: Task;
+  prNumber: number | null;
+}
+
+interface Mailbox {
+  sha: string;
+  records: BoardRecord[];
+  handoff: string | null;
+}
+
+interface Head {
+  sha: string | null;
+  pr: PullRequestInfo | null;
+  /** The PR's own branch, to catch a board record that names another one. */
+  prBranch: string | null;
+}
+
+interface HeadEvidence {
+  commit: CommitInfo | null;
+  checks: CheckRun[];
+}
+
+interface Snapshot {
+  mailbox: Mailbox;
+  heads: Head[];
+  evidence: HeadEvidence[];
+  verifiedAt: string;
+}
+
+class GitHubError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | null = null,
+  ) {
+    super(message);
+  }
+}
+
+/** Something changed on GitHub while the snapshot was being collected. */
+class MovedError extends Error {}
+
+const FULL_SHA = /^[0-9a-f]{40}$/i;
+const REQUEST_TIMEOUT_MS = 15_000;
+const DEFAULT_BACKOFF_MS = 60_000;
+
+const STAGES: readonly BoardStage[] = [
+  'todo',
+  'tests',
+  'plan',
+  'building',
+  'review',
+  'changes',
+  'blocked',
+  'merged',
+  'cancelled',
+];
+const BLOCKER_OWNERS: readonly TaskBlocker['owner'][] = [
+  'Yuvaraj',
+  'Astra',
+  'Builder',
+  'Second builder',
+];
+const VERDICTS: Record<Verdict['kind'], readonly Verdict['verdict'][]> = {
+  plan: ['PLAN_OK', 'PLAN_CHANGES'],
+  code: ['APPROVED', 'CHANGES'],
+};
+
+function isObject(value: unknown): value is Json {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function isoTime(value: unknown): string | undefined {
+  const raw = text(value);
+  return raw && !Number.isNaN(Date.parse(raw))
+    ? new Date(raw).toISOString()
+    : undefined;
+}
+
+function oneOf<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+): T | undefined {
+  return allowed.find((item) => item === value);
+}
+
+function isPrNumber(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) > 0;
+}
+
+function parseBoardRecord(raw: unknown): BoardRecord {
+  if (!isObject(raw)) {
+    throw new GitHubError('BOARD.md has a task record that is not an object.');
+  }
+  const issues: string[] = [];
+  const need = <T>(value: T | undefined, field: string, fallback: T): T => {
+    if (value === undefined) issues.push(`${field} is missing or invalid`);
+    return value ?? fallback;
+  };
+
+  const id = need(text(raw.id), 'id', '(no id)');
+  const rawBranch = text(raw.branch);
+  const branch = need(
+    rawBranch?.includes('..') ? undefined : rawBranch,
+    'branch',
+    '',
+  );
+  let prNumber: number | null = null;
+  if (isPrNumber(raw.pr)) {
+    prNumber = raw.pr;
+  } else if (raw.pr !== null && raw.pr !== undefined) {
+    issues.push('pr is not a PR number');
+  }
+
+  let blocker: TaskBlocker | null = null;
+  if (isObject(raw.blocker)) {
+    blocker = {
+      owner: need(
+        oneOf(raw.blocker.owner, BLOCKER_OWNERS),
+        'blocker.owner',
+        'Yuvaraj',
+      ),
+      question: need(text(raw.blocker.question), 'blocker.question', ''),
+      since: need(isoTime(raw.blocker.since), 'blocker.since', ''),
+      resumeStage: oneOf(raw.blocker.resumeStage, STAGES),
+    };
+  }
+
+  const task: Task = {
+    id,
+    title: text(raw.title) ?? id,
+    owner: need(
+      oneOf(raw.owner, ['builder', 'second-builder'] as const),
+      'owner',
+      'builder',
+    ),
+    stage: need(oneOf(raw.stage, STAGES), 'stage', 'todo'),
+    branch,
+    pr: null,
+    doneWhen: need(text(raw.doneWhen), 'doneWhen', ''),
+    blocker,
+    latestCommit: null,
+    checks: [],
+    verdicts: [],
+    planRevision: text(raw.planRevision),
+    lessonRecorded: raw.lessonRecorded === true,
+    startedAt: isoTime(raw.startedAt) ?? '',
+    reviewRequestedAt: isoTime(raw.reviewRequestedAt),
+  };
+  if (issues.length > 0) task.recordIssue = issues.join('; ');
+  return { task, prNumber };
+}
+
+/** Each fenced ```json block in BOARD.md holds one task record or an array of them. */
+function parseBoard(markdown: string): BoardRecord[] {
+  const blocks = [
+    ...markdown
+      .replaceAll('\r\n', '\n')
+      .matchAll(/^```json[^\n]*\n([\s\S]*?)^```/gm),
+  ].map((match) => match[1]!);
+  if (blocks.length === 0) {
+    throw new GitHubError('BOARD.md has no fenced JSON task records.');
+  }
+  const records = blocks.flatMap((block) => {
+    try {
+      const parsed: unknown = JSON.parse(block);
+      return Array.isArray(parsed) ? parsed : [parsed];
+    } catch {
+      throw new GitHubError('BOARD.md has a JSON block that cannot be parsed.');
+    }
+  });
+  const parsed = records.map(parseBoardRecord);
+  for (const { task } of parsed) {
+    if (parsed.filter((other) => other.task.id === task.id).length > 1) {
+      task.recordIssue ??= `${task.id} appears more than once on the board`;
+    }
+  }
+  return parsed;
+}
+
+function parseVerdict(
+  body: string,
+  taskId: string,
+  sequence: number,
+): Verdict | string {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body);
+  } catch {
+    return 'is not valid JSON';
+  }
+  if (!isObject(raw)) return 'is not a JSON object';
+  if (raw.task !== taskId) return 'names a different task';
+  if (raw.sequence !== sequence) return 'has a sequence that clashes with its name';
+  const kind = oneOf(raw.kind, ['plan', 'code'] as const);
+  if (!kind) return 'has an unknown kind';
+  const verdict = oneOf(
+    text(raw.verdict)?.replace(' ', '_'),
+    VERDICTS[kind],
+  );
+  if (!verdict) return 'has an unknown verdict';
+  const headSha = text(raw.headSha);
+  if (kind === 'code' && !(headSha && FULL_SHA.test(headSha))) {
+    return 'does not name a full head SHA';
+  }
+  if (kind === 'code' && !isPrNumber(raw.pr)) return 'does not name a PR';
+  if (raw.reviewer !== 'astra') return 'was not reviewed by astra';
+  const at = isoTime(raw.at);
+  if (!at) return 'has no valid time';
+  return {
+    task: taskId,
+    sequence,
+    kind,
+    verdict,
+    pr: isPrNumber(raw.pr) ? raw.pr : undefined,
+    headSha,
+    planRevision: text(raw.planRevision),
+    reviewer: 'astra',
+    publishedBy: text(raw.publishedBy) ?? 'unknown',
+    at,
+    lesson: text(raw.lesson),
+    note: text(raw.note),
+  };
+}
+
+function checkStatus(run: Json): CheckStatus {
+  if (run.status !== 'completed') return 'pending';
+  switch (run.conclusion) {
+    case 'success':
+      return 'pass';
+    case 'failure':
+    case 'timed_out':
+    case 'cancelled':
+    case 'action_required':
+    case 'startup_failure':
+      return 'fail';
+    default:
+      // skipped, neutral, stale and anything unknown prove nothing
+      return 'skipped';
+  }
+}
+
+function toChecks(runs: Json[], expected: string[]): CheckRun[] {
+  const reported = runs.map((run): CheckRun => {
+    const status = checkStatus(run);
+    const output = isObject(run.output) ? text(run.output.title) : undefined;
+    return {
+      name: String(run.name),
+      status,
+      url: text(run.html_url),
+      detail: output ?? (status === 'pass' ? undefined : text(run.conclusion)),
+    };
+  });
+  const missing = expected
+    .filter((name) => !reported.some((check) => check.name === name))
+    .map(
+      (name): CheckRun => ({
+        name,
+        status: 'missing',
+        detail: 'No result for this head',
+      }),
+    );
+  // A skipped check that nobody expects (say, a deploy job) should not hold a PR back.
+  return [
+    ...reported.filter(
+      (check) => check.status !== 'skipped' || expected.includes(check.name),
+    ),
+    ...missing,
+  ];
+}
+
+/** Everything about a head that must stay put; mergeability is computed lazily by GitHub. */
+function fingerprint({ sha, pr }: Head): string {
+  return JSON.stringify([sha, pr?.state, pr?.draft, pr?.merged, pr?.baseBranch]);
+}
+
+const DESKS: readonly Desk[] = [
+  {
+    id: 'builder',
+    label: 'Builder',
+    occupant: 'Claude Code',
+    role: 'builder',
+    enabled: true,
+  },
+  {
+    id: 'second-builder',
+    label: 'Second builder',
+    occupant: 'Antigravity',
+    role: 'second-builder',
+    enabled: false,
+  },
+  {
+    id: 'astra',
+    label: 'Astra',
+    occupant: 'Reviewer',
+    role: 'reviewer',
+    enabled: true,
+  },
+  {
+    id: 'meeting-table',
+    label: 'Meeting table',
+    occupant: 'Review queue',
+    role: 'meeting-table',
+    enabled: true,
+  },
+  {
+    id: 'boss-office',
+    label: "Boss's office",
+    occupant: 'Yuvaraj',
+    role: 'boss-office',
+    enabled: true,
+  },
+];
+
+function toOfficeState(base: OfficeState, snapshot: Snapshot): OfficeState {
+  const { mailbox, heads, evidence, verifiedAt } = snapshot;
+  const tasks = mailbox.records.map(({ task, prNumber }, i): Task => {
+    const head = heads[i]!;
+    const { commit, checks } = evidence[i]!;
+    let recordIssue = task.recordIssue;
+    if (prNumber && !head.pr) {
+      recordIssue ??= `PR #${prNumber} was not found`;
+    } else if (head.pr && head.prBranch !== task.branch) {
+      recordIssue ??= `PR #${prNumber} comes from ${head.prBranch}, not ${task.branch}`;
+    }
+    return {
+      ...task,
+      pr: head.pr,
+      latestCommit: commit,
+      checks,
+      startedAt: task.startedAt || commit?.at || verifiedAt,
+      recordIssue,
+    };
+  });
+  const handoff = mailbox.handoff
+    ?.split(/\r?\n/)
+    .map((line) => line.replace(/^#+\s*/, '').trim())
+    .find(Boolean);
+  return {
+    ...base,
+    description: `Mailbox at ${mailbox.sha.slice(0, 7)}.${
+      handoff ? ` Latest handoff: ${handoff.slice(0, 140)}` : ' No handoff yet.'
+    }`,
+    refresh: {
+      status: 'ok',
+      lastVerifiedAt: verifiedAt,
+      snapshotAt: verifiedAt,
+    },
+    desks: DESKS.map((desk) => ({
+      ...desk,
+      enabled: desk.enabled || tasks.some((task) => task.owner === desk.id),
+    })),
+    tasks,
+  };
+}
+
+/** Read-only, unauthenticated view of one public repository. */
+export function createGitHubSource(
+  config: GitHubConfig,
+  deps: { fetch?: typeof fetch; now?: () => Date } = {},
+): GitHubSource {
+  const doFetch = deps.fetch ?? ((url, init) => fetch(url, init));
+  const now = deps.now ?? (() => new Date());
+  const slug = `${config.owner}/${config.repo}`;
+  const repoUrl = `https://github.com/${slug}`;
+
+  let rateLimit: RateLimit | null = null;
+  let blockedUntil = 0;
+  let inFlight: Promise<OfficeState> | null = null;
+  // Blobs and commits are addressed by SHA and never change, so re-reading them wastes quota.
+  const immutable = new Map<string, unknown>();
+
+  const description = `Read-only GitHub data for ${slug}.`;
+  let state: OfficeState = {
+    id: 'live',
+    label: `Live: ${slug}`,
+    description,
+    repo: slug,
+    repoUrl,
+    refresh: {
+      status: 'failed',
+      lastVerifiedAt: null,
+      snapshotAt: now().toISOString(),
+      error: 'Not refreshed yet.',
+    },
+    desks: [...DESKS],
+    tasks: [],
+  };
+
+  const rateLimitError = () =>
+    new GitHubError(
+      `GitHub rate limit reached. Try again after ${formatUtcTime(new Date(blockedUntil).toISOString())}.`,
+      403,
+    );
+
+  async function get(path: string, raw = false): Promise<unknown> {
+    if (now().getTime() < blockedUntil) throw rateLimitError();
+    let res: Response;
+    let body: string;
+    try {
+      res = await doFetch(`https://api.github.com/repos/${slug}${path}`, {
+        headers: {
+          Accept: raw
+            ? 'application/vnd.github.raw+json'
+            : 'application/vnd.github+json',
+        },
+        // GitHub allows 60s of browser caching, which would make the head re-check meaningless.
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      body = await res.text();
+    } catch {
+      throw new GitHubError('Could not reach GitHub.');
+    }
+
+    const remaining = res.headers.get('x-ratelimit-remaining');
+    const resetMs = Number(res.headers.get('x-ratelimit-reset')) * 1000;
+    if (remaining !== null && resetMs > 0) {
+      rateLimit = {
+        limit: Number(res.headers.get('x-ratelimit-limit')),
+        remaining: Number(remaining),
+        resetAt: new Date(resetMs).toISOString(),
+      };
+    }
+    if (res.ok) return raw ? body : JSON.parse(body);
+
+    const retryAfter = Number(res.headers.get('retry-after'));
+    if (
+      res.status === 429 ||
+      (res.status === 403 &&
+        (remaining === '0' || retryAfter > 0 || /rate limit/i.test(body)))
+    ) {
+      blockedUntil =
+        retryAfter > 0
+          ? now().getTime() + retryAfter * 1000
+          : remaining === '0' && resetMs > 0
+            ? resetMs
+            : now().getTime() + DEFAULT_BACKOFF_MS;
+      throw rateLimitError();
+    }
+    throw new GitHubError(
+      `GitHub answered ${res.status} for ${path}.`,
+      res.status,
+    );
+  }
+
+  /** Like get, but a 404 is an answer (null) rather than a failure. */
+  async function find(path: string): Promise<Json | null> {
+    try {
+      return (await get(path)) as Json;
+    } catch (error) {
+      if (error instanceof GitHubError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async function getImmutable<T>(path: string, raw = false): Promise<T> {
+    if (!immutable.has(path)) immutable.set(path, await get(path, raw));
+    return immutable.get(path) as T;
+  }
+
+  async function readBranchSha(branch: string): Promise<string | null> {
+    const ref = await find(
+      `/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`,
+    );
+    return ref ? (ref.object as { sha: string }).sha : null;
+  }
+
+  async function readMailboxSha(): Promise<string> {
+    const sha = await readBranchSha(config.mailboxBranch);
+    if (!sha) {
+      throw new GitHubError(
+        `Branch ${config.mailboxBranch} was not found in ${slug}.`,
+      );
+    }
+    return sha;
+  }
+
+  /** Reads every file from one mailbox commit, so its files always belong together. */
+  async function readMailbox(): Promise<Mailbox> {
+    const sha = await readMailboxSha();
+    const listing = await getImmutable<{
+      truncated: boolean;
+      tree: { path: string; type: string; sha: string }[];
+    }>(`/git/trees/${sha}?recursive=1`);
+    if (listing.truncated) {
+      throw new GitHubError('The mailbox file list is incomplete.');
+    }
+    const files = listing.tree.filter((entry) => entry.type === 'blob');
+    const readFile = async (path: string): Promise<string | null> => {
+      const file = files.find((entry) => entry.path === path);
+      return file
+        ? getImmutable<string>(`/git/blobs/${file.sha}`, true)
+        : null;
+    };
+
+    const [board, handoff] = await Promise.all([
+      readFile('BOARD.md'),
+      readFile('HANDOFF.md'),
+    ]);
+    if (board === null) {
+      throw new GitHubError(`BOARD.md was not found on ${config.mailboxBranch}.`);
+    }
+    const records = parseBoard(board);
+
+    await Promise.all(
+      records.map(async ({ task }) => {
+        const prefix = `reviews/astra/${task.id}/`;
+        const reviews = files.filter((entry) => entry.path.startsWith(prefix));
+        const results = await Promise.all(
+          reviews.map(async ({ path }) => {
+            const sequence = /^(\d+)\.json$/.exec(path.slice(prefix.length));
+            const verdict = sequence
+              ? parseVerdict(
+                  (await readFile(path)) ?? '',
+                  task.id,
+                  Number(sequence[1]),
+                )
+              : 'is not named <n>.json';
+            return { path, verdict };
+          }),
+        );
+        for (const { path, verdict } of results) {
+          // An unreadable verdict could be a CHANGES, so the task is flagged, not guessed at.
+          if (typeof verdict === 'string') {
+            task.recordIssue ??= `${path} ${verdict}`;
+          } else {
+            task.verdicts.push(verdict);
+          }
+        }
+        task.verdicts.sort((a, b) => a.sequence - b.sequence);
+      }),
+    );
+    return { sha, records, handoff };
+  }
+
+  /** The PR head when the board names a PR, otherwise the task branch. */
+  async function readHead({ task, prNumber }: BoardRecord): Promise<Head> {
+    if (!prNumber) {
+      const sha = task.branch ? await readBranchSha(task.branch) : null;
+      return { sha, pr: null, prBranch: null };
+    }
+    const pr = await find(`/pulls/${prNumber}`);
+    if (!pr) return { sha: null, pr: null, prBranch: null };
+    const head = pr.head as { sha: string; ref: string };
+    return {
+      sha: head.sha,
+      prBranch: head.ref,
+      pr: {
+        number: prNumber,
+        url: `${repoUrl}/pull/${prNumber}`,
+        headSha: head.sha,
+        baseBranch: (pr.base as { ref: string }).ref,
+        state: pr.state === 'open' ? 'open' : 'closed',
+        draft: pr.draft === true,
+        mergeable: typeof pr.mergeable === 'boolean' ? pr.mergeable : null,
+        merged: pr.merged === true,
+        mergedAt: isoTime(pr.merged_at),
+      },
+    };
+  }
+
+  async function readEvidence({ sha }: Head): Promise<HeadEvidence> {
+    if (!sha) return { commit: null, checks: [] };
+    const [commit, result] = await Promise.all([
+      getImmutable<{ message: string; committer: { date: string } }>(
+        `/git/commits/${sha}`,
+      ),
+      get(`/commits/${sha}/check-runs?per_page=100`) as Promise<{
+        total_count: number;
+        check_runs: Json[];
+      }>,
+    ]);
+    if (result.total_count > result.check_runs.length) {
+      throw new GitHubError(`The check list for ${sha.slice(0, 7)} is incomplete.`);
+    }
+    if (result.check_runs.some((run) => run.head_sha !== sha)) {
+      throw new GitHubError(`Checks for ${sha.slice(0, 7)} name another commit.`);
+    }
+    return {
+      commit: { sha, message: commit.message, at: commit.committer.date },
+      checks: toChecks(result.check_runs, config.expectedChecks),
+    };
+  }
+
+  async function readSnapshot(): Promise<Snapshot> {
+    const mailbox = await readMailbox();
+    const readHeads = () => Promise.all(mailbox.records.map(readHead));
+    const before = await readHeads();
+    const evidence = await Promise.all(before.map(readEvidence));
+
+    const [mailboxSha, after] = await Promise.all([
+      readMailboxSha(),
+      readHeads(),
+    ]);
+    if (
+      mailboxSha !== mailbox.sha ||
+      after.some((head, i) => fingerprint(head) !== fingerprint(before[i]!))
+    ) {
+      throw new MovedError();
+    }
+    return { mailbox, heads: after, evidence, verifiedAt: now().toISOString() };
+  }
+
+  async function readStableSnapshot(): Promise<Snapshot> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await readSnapshot();
+      } catch (error) {
+        if (!(error instanceof MovedError)) throw error;
+        if (attempt === 2) {
+          throw new GitHubError('GitHub kept changing during the refresh.');
+        }
+      }
+    }
+  }
+
+  async function runRefresh(): Promise<OfficeState> {
+    try {
+      state = toOfficeState(state, await readStableSnapshot());
+    } catch (error) {
+      state = {
+        ...state,
+        // The old mailbox and handoff line would read as current
+        description,
+        refresh: {
+          status: 'failed',
+          lastVerifiedAt: state.refresh.lastVerifiedAt,
+          snapshotAt: now().toISOString(),
+          error:
+            error instanceof GitHubError
+              ? error.message
+              : 'GitHub sent data the office could not read.',
+        },
+      };
+    }
+    return state;
+  }
+
+  return {
+    current: () => state,
+    rateLimit: () => rateLimit,
+    refresh() {
+      inFlight ??= runRefresh().finally(() => {
+        inFlight = null;
+      });
+      return inFlight;
+    },
+  };
+}

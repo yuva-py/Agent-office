@@ -1,0 +1,121 @@
+{
+  "/git/ref/heads/office/mailbox": {
+    "body": {
+      "ref": "refs/heads/office/mailbox",
+      "object": {
+        "sha": "1f0c5a7e9b2d4c6880a1b3c5d7e9f00112233445",
+        "type": "commit",
+        "url": "https://api.github.com/repos/yuva-py/Agent-office/git/commits/1f0c5a7e9b2d4c6880a1b3c5d7e9f00112233445"
+      }
+    }
+  },
+  "/git/trees/1f0c5a7e9b2d4c6880a1b3c5d7e9f00112233445?recursive=1": {
+    "body": {
+      "sha": "1f0c5a7e9b2d4c6880a1b3c5d7e9f00112233445",
+      "truncated": false,
+      "tree": [
+        {
+          "path": "BOARD.md",
+          "mode": "100644",
+          "type": "blob",
+          "sha": "00000000000000000000000000000000000000b0"
+        },
+        {
+          "path": "HANDOFF.md",
+          "mode": "100644",
+          "type": "blob",
+          "sha": "00000000000000000000000000000000000000b1"
+        },
+        {
+          "path": "reviews",
+          "mode": "040000",
+          "type": "tree",
+          "sha": "00000000000000000000000000000000000000b2"
+        },
+        {
+          "path": "reviews/astra/T-004/001.json",
+          "mode": "100644",
+          "type": "blob",
+          "sha": "00000000000000000000000000000000000000b3"
+        },
+        {
+          "path": "reviews/astra/T-004/002.json",
+          "mode": "100644",
+          "type": "blob",
+          "sha": "00000000000000000000000000000000000000b4"
+        }
+      ]
+    }
+  },
+  "/git/blobs/00000000000000000000000000000000000000b0": {
+    "body": "# Board\n\n## T-004\n\n```json\n{\n  \"id\": \"T-004\",\n  \"title\": \"Show the last commit\",\n  \"owner\": \"builder\",\n  \"stage\": \"review\",\n  \"branch\": \"task/T-004-last-commit\",\n  \"pr\": 18,\n  \"doneWhen\": \"Formats empty and multiline history.\",\n  \"blocker\": null,\n  \"planRevision\": \"p1\",\n  \"startedAt\": \"2026-12-29T09:00:00Z\"\n}\n```\n"
+  },
+  "/git/blobs/00000000000000000000000000000000000000b1": {
+    "body": "# T-004 ready for review\n\nHead 7aa31c2. Astra acts next.\n"
+  },
+  "/git/blobs/00000000000000000000000000000000000000b3": {
+    "body": "{\"task\": \"T-004\", \"sequence\": 1, \"kind\": \"plan\", \"verdict\": \"PLAN_OK\", \"planRevision\": \"p1\", \"reviewer\": \"astra\", \"publishedBy\": \"yuvaraj\", \"at\": \"2026-12-29T09:15:00Z\"}"
+  },
+  "/git/blobs/00000000000000000000000000000000000000b4": {
+    "body": "{\"task\": \"T-004\", \"sequence\": 2, \"kind\": \"code\", \"verdict\": \"APPROVED\", \"pr\": 18, \"headSha\": \"7aa31c29f8103be4d29a087c11e39a7d6f5c1004\", \"planRevision\": \"p1\", \"reviewer\": \"astra\", \"publishedBy\": \"yuvaraj\", \"at\": \"2026-12-29T10:07:00Z\", \"lesson\": \"Include an empty repository in commit history fixtures.\"}"
+  },
+  "/pulls/18": {
+    "body": {
+      "number": 18,
+      "state": "open",
+      "draft": false,
+      "merged": false,
+      "merged_at": null,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "html_url": "https://github.com/yuva-py/Agent-office/pull/18",
+      "head": {
+        "ref": "task/T-004-last-commit",
+        "sha": "7aa31c29f8103be4d29a087c11e39a7d6f5c1004"
+      },
+      "base": {
+        "ref": "main",
+        "sha": "062dfd1de9fdfa9a2efc5e0d3b9b43e2416b240a"
+      }
+    }
+  },
+  "/git/commits/7aa31c29f8103be4d29a087c11e39a7d6f5c1004": {
+    "body": {
+      "sha": "7aa31c29f8103be4d29a087c11e39a7d6f5c1004",
+      "message": "Format the latest commit\n\nFirst line, short SHA and age.",
+      "committer": {
+        "date": "2026-12-29T09:58:00Z"
+      },
+      "html_url": "https://github.com/yuva-py/Agent-office/commit/7aa31c29f8103be4d29a087c11e39a7d6f5c1004"
+    }
+  },
+  "/commits/7aa31c29f8103be4d29a087c11e39a7d6f5c1004/check-runs?per_page=100": {
+    "body": {
+      "total_count": 2,
+      "check_runs": [
+        {
+          "id": 101,
+          "name": "Unit tests",
+          "head_sha": "7aa31c29f8103be4d29a087c11e39a7d6f5c1004",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/yuva-py/Agent-office/runs/101",
+          "output": {
+            "title": "14 passed"
+          }
+        },
+        {
+          "id": 102,
+          "name": "Acceptance tests",
+          "head_sha": "7aa31c29f8103be4d29a087c11e39a7d6f5c1004",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/yuva-py/Agent-office/runs/102",
+          "output": {
+            "title": "6 passed"
+          }
+        }
+      ]
+    }
+  }
+}

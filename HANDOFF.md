@@ -1,6 +1,80 @@
-# HANDOFF — Agent Office M0b (Fixture Room)
+# HANDOFF — Agent Office M1 (Read one project)
 
-## What was built
+Branch `m1-github-reader`, not merged. Next: Astra reviews, Yuvaraj decides on the merge.
+
+## What was built in M1
+
+- **`src/source/github.ts`**: anonymous, read-only GitHub REST source for the one public repo in `office.config.json`. It returns the same `OfficeState` the fixtures use.
+- **One consistent snapshot**: resolve the mailbox branch to a commit and read every file from that commit → read heads → read commit and checks for those exact heads → re-check mailbox and heads. If anything moved, everything is discarded and retried once; a second move leaves the state unverified. Any failed or incomplete read fails the whole refresh.
+- **UI**: a `Live: <owner>/<repo>` option in the sample-state dropdown, a Refresh button and a rate-limit note (live only). GitHub is read when Live is first chosen and on each Refresh click. No timers.
+- **Rate limits**: after a 403/429 limit no request is sent until the time GitHub gives. A refresh costs about 11 requests for one task and about 6 when nothing changed, because files and commits (addressed by SHA) are kept in memory. Every task on the board costs requests, so remove closed tasks from `BOARD.md` before the 60 an hour run out.
+
+## M0b bugs
+
+1. **Fixed: empty side panel and text view on first load.** The room was updated before Phaser had booted, which threw and stopped the rest of the render. The scene now waits until it is ready, and the HTML renders before the room.
+2. **NOT reproduced: purple diamonds next to the Meeting table row.** Chromium showed none in any fixture, at six viewport/zoom sizes, in dev or in the production build. The table contains only text and badges, and the one canvas stays inside its frame. Nothing was changed for this. A screenshot plus browser and OS is needed.
+3. **Fixed: bubble above Astra's empty desk.** A desk bubble is hidden while its person is away and returns when they sit down.
+
+## What changed in `view.ts` after the spec review
+
+- A `CHANGES` verdict goes to the builder even without an earlier approval; a new push after it goes back to Astra.
+- Approvals must match the full head SHA and the same PR. Before, a missing or shortened SHA could count as current.
+- Missing and skipped checks are named in the action line; there is a new `missing` check status.
+- Mergeability must be an explicit yes. A closed, unmerged PR gets its own reason.
+- A PR merged on GitHub asks for the lesson even if the board still says review. A board that says merged without a merged PR is flagged.
+- Failing acceptance tests in the `tests` and `plan` stages no longer send the task to the builder.
+- Active work comes before older merged tasks on a builder's desk.
+- `Not verified yet` is shown when no refresh has ever succeeded.
+
+## Mailbox format the reader expects
+
+`BOARD.md` has fenced `json` blocks, each with one task record or an array of them. The spec does not fix the field names, so these are the ones chosen:
+
+```json
+{"id":"T-004","title":"Show the last commit","owner":"builder","stage":"review",
+ "branch":"task/T-004-last-commit","pr":18,"doneWhen":"…","blocker":null,
+ "planRevision":"p1","startedAt":"2026-12-29T09:00:00Z","reviewRequestedAt":"…","lessonRecorded":false}
+```
+
+- `id`, `owner` (`builder` or `second-builder`), `stage`, `branch` and `doneWhen` are required. `pr` is a number or null.
+- `blocker` is `{"owner":"Yuvaraj","question":"…","since":"<UTC time>"}`.
+- Verdicts are `reviews/astra/<task>/<n>.json` as in the spec. Code verdicts need the PR and the full 40-character head SHA.
+- Bad or clashing records are flagged under the page title and kept out of the queues. JSON that cannot be parsed in `BOARD.md` fails the refresh.
+- `HANDOFF.md` is optional; its first line is shown under the page title.
+
+## Live mode: mailbox and CI
+
+- **Mailbox**: `office/mailbox` is published as a separate branch with `PROTOCOL.md`, `BOARD.md` (T-004 at `todo`), an empty `reviews/astra/` and `HANDOFF.md`.
+- **CI**: `.github/workflows/checks.yml` runs on push and pull request. Its two jobs, `Unit tests` (`src/`) and `Acceptance tests` (`tests/acceptance/`), match `expectedChecks` in `office.config.json`.
+- **`Acceptance tests` fails on purpose** with "No acceptance tests yet" until Astra adds `tests/acceptance/<task>/*.test.ts`.
+- **Known gap**: for a `todo` task the desk says the builder should start, but the spec has Astra write tests first. Moving the board stage to `tests` puts the task on Astra's desk.
+- The M1 line "one real PR matches GitHub" stays open until a board task has a PR.
+
+## How to run
+
+```bash
+npm install
+npm test        # 40 tests, no network
+npm run build   # tsc --noEmit && vite build
+npm run dev
+```
+
+## Verification results
+
+- `npm test`: 40 passed (21 in `view.test.ts`, 19 in `github.test.ts`).
+- `npm run build`: succeeded; Vite still warns about Phaser's bundle size.
+- Production build driven in Chromium with the test responses: first load, live success, new push, 403 and both fixed bugs.
+- The JSON in `src/source/__fixtures__` was written by hand in the shape of GitHub's responses, because the repo had no PRs, checks or mailbox to record at the time.
+
+## What's left
+
+- **M0**: run the T-004 loop for real, starting with Astra's acceptance tests.
+- **M2**: judge the room on live data (both next actors named in ten seconds).
+- **M3**: stale-age threshold, accessibility audit, cleared art.
+
+---
+
+## Earlier: M0b (fixture room)
 
 Milestone **M0b** of Agent Office from [docs/SPEC-v0.4.md](docs/SPEC-v0.4.md): a read-only 2D pixel office driven entirely by local JSON fixtures (no GitHub calls, no network requests, no tokens).
 
@@ -19,30 +93,9 @@ Milestone **M0b** of Agent Office from [docs/SPEC-v0.4.md](docs/SPEC-v0.4.md): a
   - Keyboard-accessible station buttons (Tab / Arrow keys) synced with the Phaser room and side inspector panel.
   - Reduced-motion support via `prefers-reduced-motion: reduce` plus a visible **Pause / Play room motion** toggle button.
 
-## What changed in the M0b polish pass
+### M0b polish pass
 
 1. **Distinct next-action lines per desk**: Only the actor who must act gets the action line (for example, Astra's desk and the meeting table say `"Astra reviewed 7aa31c2. Review c08eb91."` while the builder's desk says `"Waiting for Astra's review of c08eb91."`; Yuvaraj's queues get decision/inspect/lesson actions while the builder desks show `"Waiting for Yuvaraj..."`). Added dedicated unit tests in `src/state/view.test.ts`.
 2. **Lamps only where tests exist**: Boss's office shows no test lamp (even in stale state). Idle enabled desks show `"Available"` and disabled desks show `"Not enabled"` instead of a grey `Unknown` lamp. Grey `Unknown` is reserved for tasks with missing/skipped check results or unverified refresh failures.
 3. **Contained Phaser canvas**: Disabled Phaser `expandParent` and `CENTER_BOTH`, locked `.canvas-frame` / `.phaser-root` with `position: relative/absolute`, `overflow: hidden`, and `contain: layout paint style`, and added a `ResizeObserver` refresh so nothing from Phaser ever draws outside the room canvas into the HTML text view.
 4. **Office-first room layout & animation**: Redesigned `OfficeScene.ts` with wood floor planks, sunlit windows, woven meeting rug, glass-partitioned Boss's office, 3x larger pixel characters, and minimal in-room text (only station nameplates and short status bubbles; full details live in the side panel). Characters walk smoothly to the meeting table when they own a review and back to their desk otherwise, and builders animate typing when actively coding or when a new commit appears—respecting both `prefers-reduced-motion` and the Pause/Play toggle.
-
-## How to run
-
-```bash
-npm install
-npm test        # runs Vitest (14 tests)
-npm run build   # runs tsc --noEmit && vite build
-npm run dev     # starts local Vite dev server
-```
-
-## Verification results
-
-- `npm test`: **14 passed (14)** in `src/state/view.test.ts`
-- `npm run build`: **`tsc --noEmit && vite build`** succeeded with 0 errors
-
-## What's left (next milestones)
-
-- **M0 (Prove the loop)**: Complete the pilot workflow loop for `T-004` ("Show the last commit") with Astra's failing acceptance test commit, 5-line plan, review on exact head, Yuvaraj merge, and recorded lesson.
-- **M1 (Read one project)**: Add the `office/mailbox` reader and read-only GitHub REST API adapter (branches, PRs, check runs) with offline acceptance tests.
-- **M2 (Useful room)**: Wire live GitHub snapshots and manual refresh button into the M0b room and text view.
-- **M3 (Release v0.1)**: Add rate-limit backoff, stale-age thresholds, full accessibility audit, and cleared/finalized pixel art or Tiled map if desired.
