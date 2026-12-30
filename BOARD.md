@@ -40,7 +40,7 @@
   "id": "T-006",
   "title": "List only selected repositories",
   "owner": "builder",
-  "stage": "review",
+  "stage": "merged",
   "planRevision": "p1",
   "branch": "task/T-006-repo-picker",
   "pr": 4,

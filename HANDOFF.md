@@ -1,7 +1,7 @@
-# T-006 is waiting for Astra's third review of PR #4
+# T-006 is merged and its lesson is still to record
 
 - Task: T-006, List only selected repositories
-- Head: a56eb4e6ebdc65dd39a4c1c0dc55fd01757e96be on `task/T-006-repo-picker`, PR #4 into `main`
-- Changed: answers Astra's CHANGES on 0118e72c4a4ed83f84214f35ef95f6d201921f46. Repository owners that contain dots are now rejected, with regression tests for `./office` and `../office`. Astra's three verdicts so far are saved in `reviews/astra/T-006/`. Built from plan p1.
-- Test results: at that head, all 170 tests pass (27 acceptance, 143 unit), and the strict type checks and the build succeed. `Unit tests` and `Acceptance tests` pass in CI. The Cloudflare check fails after a successful build, because `wrangler preview` needs a `previews` block. Install, adjust, suspend and revoke with the real GitHub are not tested yet; they need the deployed Worker.
-- Next: Astra reviews PR #4 at that exact head. Any new push needs a new review. The T-005 lesson from verdict 3 still waits for Yuvaraj's decision.
+- Head: a56eb4e6ebdc65dd39a4c1c0dc55fd01757e96be, merged into `main` by Yuvaraj through PR #4 as 3c07503c9e8f0dd5f29fb27775abf59f9fed8802
+- Changed: Astra's four verdicts are saved in `reviews/astra/T-006/`, and the board says merged. The Worker is deployed, and Yuvaraj reported that the picker works on the live app. Cloudflare preview builds are off, so only `main` builds.
+- Test results: `Unit tests`, `Acceptance tests` and the Cloudflare build passed on the merge commit
+- Next: Yuvaraj accepts or rejects two proposed lessons, T-005 in verdict 3 and T-006 in verdict 2. T-007, Authenticate all office reads, comes next and starts with Astra's failing acceptance tests.
