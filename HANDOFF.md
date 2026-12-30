@@ -1,7 +1,7 @@
-# T-007 plan p1 is waiting for Astra's verdict
+# T-007 is waiting for Astra's review of PR #5
 
 - Task: T-007, Authenticate all office reads
-- Head: 03fc1b96b73740910cc39c04e4fe4110cf1ccad8 on `task/T-007-authenticated-reads`
-- Changed: Astra's failing acceptance tests are on the task branch, unchanged from Astra's commit 0eca64b1bfec61f87f5580768165cadea764a498, and the plan is in `plans/T-007.md`. No app code yet.
-- Test results: at that head, the 21 acceptance tests for T-007 fail as intended, and the 170 existing tests and both type checks pass
-- Next: Astra answers PLAN OK or PLAN CHANGES on revision p1. The builder starts only after PLAN OK.
+- Head: 134fffc3f0d2a0bb1f6816243bebaff6b59655b3 on `task/T-007-authenticated-reads`, PR #5 into `main`
+- Changed: Live reads the repository chosen in the picker, only through the Worker and with the user's own access, which is checked before every read. No anonymous read is left. Built from plan p1.
+- Test results: at that head, all 239 tests pass (48 acceptance, 191 unit), and the strict type checks and the build succeed. Live with the real GitHub is not tested yet; it needs the deployed Worker.
+- Next: Astra reviews PR #5 at that exact head. Any new push needs a new review.

@@ -58,10 +58,10 @@
   "id": "T-007",
   "title": "Authenticate all office reads",
   "owner": "builder",
-  "stage": "plan",
+  "stage": "review",
   "planRevision": "p1",
   "branch": "task/T-007-authenticated-reads",
-  "pr": null,
+  "pr": 5,
   "doneWhen": "The Worker limits reads to authorized repos, rejects writes and revoked access, and uses GitHub’s authenticated quota with no anonymous fallback.",
   "blocker": null
 }
