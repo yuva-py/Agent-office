@@ -428,6 +428,9 @@ export function createGitHubSource(
   let inFlight: Promise<OfficeState> | null = null;
   // Blobs and commits are addressed by SHA and never change, so re-reading them wastes quota.
   let immutable = new Map<string, unknown>();
+  // Reads run side by side, so a refresh must hear every answer before it ends
+  const openReads = new Set<Promise<unknown>>();
+  let denial: GitHubError | null = null;
 
   let state = unreadState(slug, now().toISOString(), 'Not refreshed yet.');
   const { description } = state;
@@ -450,7 +453,22 @@ export function createGitHubSource(
     );
   }
 
-  async function get(path: string, raw = false): Promise<unknown> {
+  function get(path: string, raw = false): Promise<unknown> {
+    const read = request(path, raw);
+    openReads.add(read);
+    const close = () => openReads.delete(read);
+    read.then(close, close);
+    return read;
+  }
+
+  /** Lost access outweighs any other failure, whichever answer came first. */
+  function forgetEverything(reason: GitHubError): void {
+    denial ??= reason;
+    immutable = new Map();
+    state = { ...state, tasks: [] };
+  }
+
+  async function request(path: string, raw: boolean): Promise<unknown> {
     if (now().getTime() < blockedUntil) throw rateLimitError();
     let res: Response;
     let body: string;
@@ -466,7 +484,8 @@ export function createGitHubSource(
         credentials: 'same-origin' /* the session cookie, never a token */,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      body = await res.text();
+      // A refusal counts by its status, even if its body never arrives
+      body = res.ok ? await res.text() : '';
     } catch {
       throw new GitHubError('Could not reach the office server. Check your connection.');
     }
@@ -492,7 +511,9 @@ export function createGitHubSource(
             : now().getTime() + DEFAULT_BACKOFF_MS;
       throw rateLimitError();
     }
-    throw failure(res.status, path);
+    const error = failure(res.status, path);
+    if (res.status === 401 || res.status === 403) forgetEverything(error);
+    throw error;
   }
 
   /** Like get, but a 404 is an answer (null) rather than a failure. */
@@ -676,16 +697,15 @@ export function createGitHubSource(
   }
 
   async function runRefresh(): Promise<OfficeState> {
+    denial = null;
     try {
-      state = toOfficeState(state, await readStableSnapshot());
-    } catch (error) {
-      const lostAccess =
-        error instanceof GitHubError &&
-        (error.status === 401 || error.status === 403);
-      if (lostAccess) immutable = new Map();
+      const snapshot = await readStableSnapshot();
+      state = toOfficeState(state, snapshot);
+    } catch (firstError) {
+      await Promise.allSettled(openReads);
+      const error = denial ?? firstError;
       state = {
         ...state,
-        tasks: lostAccess ? [] : state.tasks,
         // The old mailbox and handoff line would read as current
         description,
         refresh: {

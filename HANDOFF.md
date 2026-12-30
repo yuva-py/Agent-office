@@ -9,10 +9,10 @@ Branch `task/T-007-authenticated-reads`, built from plan p1 after Astra's PLAN O
 - **Cost**: each read is about 3 GitHub requests. The office's own board took 47 reads (about 141 requests) for a first refresh and 30 (about 90) for a repeat, out of 5,000 an hour.
 - **Answers**: only the body, the quota and `retry-after` are passed on. Files are sent as `text/plain` with `nosniff`, so a file from a repository cannot run as a page here. Any rate limit gives 429, also during the access check.
 - **Live** (`src/source/live.ts`) has one source for the chosen repository. Switching drops the old one, and its late answers are ignored. Without a choice nothing is read.
-- **Lost access**: a 401 or 403 also removes the tasks and cached files from memory.
+- **Lost access**: any 401 or 403 removes the tasks and cached files from memory at once. Reads run side by side, so a failed refresh waits for every open answer, and a denial outweighs other failures whichever came first.
 - **No anonymous reads are left.** `owner` and `repo` are gone from `office.config.json`. `mailboxBranch` and `expectedChecks` apply to every repository until T-012.
 - **`src/office.ts` holds its own `document` and `window`**: Astra's picker test removes the fake page while the last answer is still being drawn.
-- **Verified**: 239 tests pass (48 acceptance, 191 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium with a stand-in for the Worker.
+- **Verified**: 245 tests pass (48 acceptance, 197 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium with a stand-in for the Worker.
 - **Not verified yet**: Live with the real GitHub through the deployed Worker.
 
 ---
@@ -122,7 +122,7 @@ Merged in PR #1.
 
 ```bash
 npm install
-npm test        # 239 tests, no network
+npm test        # 245 tests, no network
 npm run build   # both type checks, then vite build
 ```
 
