@@ -211,6 +211,7 @@ export function renderDetailPanel(
 
   if (view.stale) {
     addFact('Refresh status', view.refreshError ?? 'Failed');
+    addFact('Latest commit', desk.lastCommitLabel ?? '—');
     container.append(refreshDl);
     container.append(
       el(
@@ -291,15 +292,7 @@ export function renderDetailPanel(
   addFact('Branch', task.branch);
   addFact('Done when', task.doneWhen);
 
-  if (task.latestCommit) {
-    const firstLine = task.latestCommit.message.split(/\r?\n/)[0] ?? '';
-    addFact(
-      'Latest commit',
-      `${shortSha(task.latestCommit.sha)} — ${firstLine}`,
-    );
-  } else {
-    addFact('Latest commit', 'No commits yet');
-  }
+  addFact('Latest commit', desk.lastCommitLabel ?? '—');
 
   if (task.pr) {
     const prWrap = el('span', 'pr-summary');
@@ -469,6 +462,8 @@ export function renderTextView(
       desk.task ? `${desk.task.id}: ${desk.task.title}` : '—',
     );
 
+    const commitTd = el('td', undefined, desk.lastCommitLabel ?? '—');
+
     const lampTd = el('td');
     const badge = createStatusBadge(desk);
     if (badge) {
@@ -487,7 +482,7 @@ export function renderTextView(
     inspectBtn.addEventListener('click', () => onSelectDesk(desk.deskId));
     inspectTd.append(inspectBtn);
 
-    tr.append(th, taskTd, lampTd, actionTd, nextTd, inspectTd);
+    tr.append(th, taskTd, commitTd, lampTd, actionTd, nextTd, inspectTd);
     tableBody.append(tr);
   }
 }
