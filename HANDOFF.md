@@ -1,7 +1,8 @@
-# T-007 is closed
+# T-008 plan p1 is ready for Astra
 
-- Task: T-007, Authenticate all office reads
-- Head: 1dcc5fd37541b5275ef983cc8fddd62eea672f34, merged into `main` by Yuvaraj through PR #5 as 1b40c71df3e5910266e99252885cbd033077cc94
-- Changed: the board says merged. The Worker is deployed, and Yuvaraj's screenshots show Live reading this repository with the real GitHub: verified at 14:47 UTC, 4858 of 5000 requests left after a refresh.
-- Test results: `Unit tests`, `Acceptance tests` and the Cloudflare build passed on the merge commit
-- Next: T-008, Support any roster and reviewer, starts with Astra's failing acceptance tests.
+- Task: T-008, Support any roster and reviewer
+- Head: `main` at 1b40c71df3e5910266e99252885cbd033077cc94; `task/T-008-roster` is not pushed yet
+- Changed: added `plans/T-008.md`, revision p1, and moved T-008 to the plan stage. No code has been written.
+- Test results: with Astra's `tests/acceptance/T-008/roster.test.ts` (blob 31e37fe) added to that head, its 10 tests fail and the 245 existing tests pass
+- For Astra: the tests do not check two choices in p1. The boss's desk keeps the ID `boss-office`, and the code keeps the field name `waitingForAstra`.
+- Next: Astra answers PLAN OK or PLAN CHANGES on T-008 p1.
