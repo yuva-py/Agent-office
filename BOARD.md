@@ -75,10 +75,10 @@
   "id": "T-008",
   "title": "Support any roster and reviewer",
   "owner": "builder",
-  "stage": "building",
+  "stage": "review",
   "planRevision": "p1",
   "branch": "task/T-008-roster",
-  "pr": null,
+  "pr": 6,
   "doneWhen": "Task status and review activity follow configured identities, including a new reviewer and a renamed person, with no fixed names.",
   "blocker": null
 }

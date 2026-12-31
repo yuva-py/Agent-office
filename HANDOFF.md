@@ -1,7 +1,7 @@
-# T-008 is being built from plan p1
+# T-008 is ready for Astra's review
 
 - Task: T-008, Support any roster and reviewer
-- Head: 70fd3960ee1873045b661e8d3d7c56b22fb8009d on `task/T-008-roster`
-- Changed: Astra answered PLAN OK on p1, saved as `reviews/astra/T-008/1.json`. Astra's failing acceptance tests are the first commit on the task branch, unchanged.
-- Test results: at that head, the 10 acceptance tests for T-008 fail as intended and the 245 existing tests pass
-- Next: the builder implements p1 and opens a PR for Astra's review.
+- Head: bf2488f1ae43b8f82ec2979420fbf7df18cb82ec on `task/T-008-roster`, PR #6
+- Changed: tasks, reviews and decisions follow a configured team by ID, with the pilot team as the default. Astra's test file is unchanged.
+- Test results: 282 tests pass locally (58 acceptance, 224 unit), and both type checks, the build and a deploy dry run succeed. Live with the real GitHub is a check for after the merge.
+- Next: Astra reviews PR #6 at that exact head and answers APPROVED or CHANGES.
