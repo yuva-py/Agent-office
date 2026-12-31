@@ -9,29 +9,23 @@ export type BoardStage =
   | 'merged'
   | 'cancelled';
 
-export type DeskId =
-  | 'builder'
-  | 'second-builder'
-  | 'astra'
-  | 'meeting-table'
-  | 'boss-office';
+/** A place in the office that belongs to nobody's ID. */
+export type PlaceId = 'meeting-table' | 'boss-office';
 
-export type DeskRole =
-  | 'builder'
-  | 'second-builder'
-  | 'reviewer'
-  | 'meeting-table'
-  | 'boss-office';
+/** A member's ID, or a place. */
+export type DeskId = string;
 
-export type TaskOwner = 'builder' | 'second-builder';
+export type DeskRole = 'builder' | 'reviewer' | PlaceId;
 
-export type NextPerson =
-  | 'Builder'
-  | 'Second builder'
-  | 'Astra'
-  | 'Yuvaraj'
-  | 'Viewer'
-  | 'None';
+export type MemberRole = 'builder' | 'reviewer' | 'boss';
+
+export interface TeamMember {
+  /** Stable: used in board records, blockers and review folders. */
+  id: string;
+  /** For display only. It can change, and two people may share one. */
+  name: string;
+  role: MemberRole;
+}
 
 export type CheckStatus = 'pass' | 'fail' | 'pending' | 'skipped' | 'missing';
 
@@ -48,7 +42,8 @@ export interface Desk {
 }
 
 export interface TaskBlocker {
-  owner: 'Yuvaraj' | 'Astra' | 'Builder' | 'Second builder';
+  /** A member's ID. Older records hold a pilot name. */
+  owner: string;
   question: string;
   since: string; // ISO-8601 UTC timestamp
   resumeStage?: BoardStage;
@@ -98,7 +93,8 @@ export interface Verdict {
 export interface Task {
   id: string;
   title: string;
-  owner: TaskOwner;
+  /** A builder's ID. */
+  owner: string;
   stage: BoardStage;
   branch: string;
   pr: PullRequestInfo | null;
@@ -129,6 +125,8 @@ export interface OfficeState {
   repo: string;
   repoUrl: string;
   refresh: RefreshState;
+  /** The configured team, absent for the pilot team. */
+  team?: readonly TeamMember[];
   desks: Desk[];
   tasks: Task[];
 }

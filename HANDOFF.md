@@ -1,8 +1,25 @@
 # HANDOFF — Agent Office
 
-## T-007: Authenticate all office reads
+## T-008: Support any roster and reviewer
 
-Branch `task/T-007-authenticated-reads`, built from plan p1 after Astra's PLAN OK. Next: Astra reviews the PR head, Yuvaraj decides on the merge.
+Branch `task/T-008-roster`, built from plan p1 after Astra's PLAN OK. Next: Astra reviews the PR head, Yuvaraj decides on the merge.
+
+- **Team**: `GitHubConfig.team` is an optional list of `{ id, name, role }`, passed through `createLive` and kept in memory. `src/state/team.ts` holds the rules: unique lowercase IDs, exactly one reviewer, exactly one boss, any number of builders. A team that breaks them leaves Live unverified with the reason, and nothing is read.
+- **No team set** means the pilot team: `builder`, `second-builder`, `astra` and `yuvaraj`. The app sets none yet, so it looks the same as before. The screen for it is T-011, saving it is T-012.
+- **IDs decide, names are shown**: board owners, blocker owners, `reviews/<reviewer id>/` and the `reviewer` in a verdict are IDs. Blockers that use the four pilot names still work while those IDs are on the team.
+- **A replaced reviewer**: only the current reviewer's folder is read, so older verdicts neither approve nor block. A task still in `changes` then says "Changes were requested", without naming anyone.
+- **An unknown owner** is flagged. With a configured team the task is on no builder's desk, and the boss's office shows it when nothing else waits there. Without one it stays on the first builder's desk, as before.
+- **Desks**: people's desks use their ID. `meeting-table` and `boss-office` are places and cannot be used as IDs. `desksById` can lack a person, so TypeScript asks for a check.
+- **The room** seats people by role (`src/room/seats.ts`): the first two builders, the reviewer and the boss. Further builders have a desk button and a table row until T-009.
+- **`waitingForAstra`** keeps its name in code only. The page shows the reviewer's name.
+- **Verified**: 282 tests pass (58 acceptance, 224 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium with a stand-in for the Worker, once with the pilot team and once with five other people.
+- **Not verified yet**: Live with the real GitHub through the deployed Worker.
+
+---
+
+## Earlier: T-007 (Authenticate all office reads)
+
+Merged in PR #5.
 
 - **Route**: `GET /auth/repos/<owner>/<repo>/<read>` (`worker/reads.ts`) allows six exact reads: branch ref, recursive tree, blob, commit, pull request and check runs. Anything else gets 404 before GitHub is contacted. A new kind of read must be added to that list.
 - **Access**: checked at GitHub before every read, never cached. Only the list of the installation that belongs to the repository's owner is read, so a check usually costs 2 requests.
@@ -122,7 +139,7 @@ Merged in PR #1.
 
 ```bash
 npm install
-npm test        # 245 tests, no network
+npm test        # 282 tests, no network
 npm run build   # both type checks, then vite build
 ```
 

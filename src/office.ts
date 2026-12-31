@@ -156,11 +156,12 @@ function renderAll(): void {
   renderLiveControls();
   renderStatus();
 
-  renderStationButtons(stationBarEl, view, selectedDeskId, (deskId) =>
+  // The selected person may not be on this team
+  const selectedDesk = view.desksById[selectedDeskId] ?? view.desks[0]!;
+  renderStationButtons(stationBarEl, view, selectedDesk.deskId, (deskId) =>
     selectDesk(deskId, true),
   );
 
-  const selectedDesk = view.desksById[selectedDeskId] ?? view.desks[0]!;
   renderDetailPanel(detailPanelEl, view, selectedDesk, (deskId) =>
     selectDesk(deskId, true),
   );
@@ -168,13 +169,13 @@ function renderAll(): void {
     queuesSummaryEl,
     textTableBodyEl,
     view,
-    selectedDeskId,
+    selectedDesk.deskId,
     (deskId) => selectDesk(deskId, true),
   );
 
   // The room comes last so the HTML view never depends on the canvas
   roomController.updateView(view);
-  roomController.setSelectedDesk(selectedDeskId);
+  roomController.setSelectedDesk(selectedDesk.deskId);
 }
 
 function selectDesk(deskId: DeskId, shouldAnnounce: boolean): void {

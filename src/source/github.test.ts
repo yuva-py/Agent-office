@@ -86,7 +86,7 @@ describe('GitHub source — one consistent snapshot', () => {
       'PR #18 passes on 7aa31c2. Inspect on GitHub.',
     ]);
     expect(office.fixtureDescription).toContain('T-004 ready for review');
-    expect(office.desksById['builder'].task?.latestCommit?.at).toBe(
+    expect(office.desksById['builder']!.task?.latestCommit?.at).toBe(
       '2026-12-29T09:58:00Z',
     );
 
@@ -125,7 +125,7 @@ describe('GitHub source — one consistent snapshot', () => {
     expect(office.waitingForAstra[0]?.nextAction).toBe(
       'Astra reviewed 7aa31c2. Review c08eb91.',
     );
-    expect(office.desksById['builder'].approval.status).toBe(
+    expect(office.desksById['builder']!.approval.status).toBe(
       'superseded-by-push',
     );
   });
@@ -134,8 +134,8 @@ describe('GitHub source — one consistent snapshot', () => {
     const office = await setup(failedCheck).view();
 
     expect(office.readyToInspect).toHaveLength(0);
-    expect(office.desksById['builder'].nextPerson).toBe('Builder');
-    expect(office.desksById['builder'].nextAction).toBe(
+    expect(office.desksById['builder']!.nextPerson).toBe('Builder');
+    expect(office.desksById['builder']!.nextAction).toBe(
       'Acceptance tests failed on 7aa31c2. Open test log.',
     );
   });
@@ -143,14 +143,14 @@ describe('GitHub source — one consistent snapshot', () => {
   it('names a missing or skipped expected check and never calls it ready', async () => {
     const missing = await setup(missingCheck).view();
     expect(missing.readyToInspect).toHaveLength(0);
-    expect(missing.desksById['builder'].lampLabel).toBe('Unknown');
-    expect(missing.desksById['builder'].nextAction).toContain(
+    expect(missing.desksById['builder']!.lampLabel).toBe('Unknown');
+    expect(missing.desksById['builder']!.nextAction).toContain(
       'Acceptance tests is missing on 7aa31c2.',
     );
 
     const skipped = await setup(skippedCheck).view();
     expect(skipped.readyToInspect).toHaveLength(0);
-    expect(skipped.desksById['builder'].nextAction).toContain(
+    expect(skipped.desksById['builder']!.nextAction).toContain(
       'Acceptance tests is skipped on 7aa31c2.',
     );
   });
@@ -166,7 +166,7 @@ describe('GitHub source — one consistent snapshot', () => {
       edited.check_runs[1]!.conclusion = conclusion;
       const office = await setup({ [path]: { body: edited } }).view();
       expect(office.readyToInspect).toHaveLength(0);
-      expect(office.desksById['builder'].lampLabel).toBe('Unknown');
+      expect(office.desksById['builder']!.lampLabel).toBe('Unknown');
     },
   );
 
@@ -355,6 +355,6 @@ describe('GitHub source — mailbox records', () => {
     const empty = await setup({
       [BOARD_PATH]: { body: body.replace('"review"', '"building"') },
     }).view();
-    expect(empty.desksById['builder'].nextAction).toContain('No commits yet');
+    expect(empty.desksById['builder']!.nextAction).toContain('No commits yet');
   });
 });

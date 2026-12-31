@@ -2,12 +2,14 @@ import type {
   CheckRun,
   Desk,
   DeskId,
-  NextPerson,
+  MemberRole,
   OfficeState,
+  PlaceId,
   Task,
-  TaskOwner,
+  TeamMember,
   Verdict,
 } from './types';
+import { findBuilder, findDecider, holderOf, PILOT_TEAM } from './team';
 
 export type LampColor = 'green' | 'amber' | 'red' | 'grey';
 export type LampLabel = 'Pass' | 'Pending' | 'Fail' | 'Unknown';
@@ -23,7 +25,8 @@ export interface QueueItem {
   title: string;
   deskId: DeskId;
   nextAction: string;
-  nextPerson: NextPerson;
+  /** Display name of whoever acts next. */
+  nextPerson: string;
   since: string;
   prNumber: number | null;
 }
@@ -50,7 +53,10 @@ export interface DeskView {
   lampColor: LampColor | null;
   lampLabel: LampLabel | null;
   statusLabel: string | null;
-  nextPerson: NextPerson;
+  /** Display name of whoever acts next, `Viewer` or `None`. */
+  nextPerson: string;
+  /** Null when nobody on the team acts next. */
+  nextRole: MemberRole | null;
   activity: SpriteActivity;
   quietClock: boolean;
   quietHours: number | null;
@@ -63,6 +69,11 @@ export interface DeskView {
   approval: ApprovalSummary;
   queueItems: QueueItem[];
 }
+
+/** Places always exist. People come and go, so look them up with care. */
+export type DesksById = Record<PlaceId, DeskView> & {
+  [id: DeskId]: DeskView | undefined;
+};
 
 export interface OfficeView {
   fixtureId: string;
@@ -79,7 +90,9 @@ export interface OfficeView {
   refreshError: string | null;
   queueUnavailable: boolean;
   desks: DeskView[];
-  desksById: Record<DeskId, DeskView>;
+  desksById: DesksById;
+  /** Display name of whoever the meeting table waits for. */
+  reviewerName: string;
   readyToInspect: QueueItem[];
   decisionsNeeded: QueueItem[];
   waitingForAstra: QueueItem[];
@@ -143,8 +156,14 @@ function describeLastCommit(task: Task, snapshotAt: string): string {
   return `${shortSha(commit.sha)} — ${firstLine} · ${commit.author} · ${age} ago`;
 }
 
-function ownerToActor(owner: TaskOwner): NextPerson {
-  return owner === 'builder' ? 'Builder' : 'Second builder';
+/** A member, or nobody on the team. Compare these as objects: names are only for display. */
+type NextActor = Pick<TeamMember, 'name'> & { role: MemberRole | null };
+
+const VIEWER: NextActor = { name: 'Viewer', role: null };
+const NOBODY: NextActor = { name: 'None', role: null };
+
+function actsNext({ name, role }: NextActor) {
+  return { nextPerson: name, nextRole: role };
 }
 
 function validateTask(task: Task): string | null {
@@ -233,7 +252,10 @@ function changesStandOn(
   );
 }
 
-export function deriveApproval(task: Task): ApprovalSummary {
+export function deriveApproval(
+  task: Task,
+  reviewerName: string,
+): ApprovalSummary {
   const codeVerdicts = [...task.verdicts]
     .filter(
       (v) =>
@@ -300,7 +322,7 @@ export function deriveApproval(task: Task): ApprovalSummary {
 
   return {
     status: 'approved-current',
-    label: `Approved on ${shortSha(latestApproved.headSha)} by Astra`,
+    label: `Approved on ${shortSha(latestApproved.headSha)} by ${reviewerName}`,
     latestApproved,
     latestCodeVerdict,
   };
@@ -318,7 +340,7 @@ interface EvaluatedTask {
   ownerDeskBubble: string;
   lampColor: LampColor;
   lampLabel: LampLabel;
-  nextPerson: NextPerson;
+  next: NextActor;
   ownerActivity: SpriteActivity;
   quietClock: boolean;
   quietHours: number | null;
@@ -330,10 +352,17 @@ interface EvaluatedTask {
   waitingForAstra: QueueItem | null;
 }
 
-function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
-  const approval = deriveApproval(task);
+function evaluateTask(
+  task: Task,
+  snapshotAt: string,
+  team: readonly TeamMember[],
+): EvaluatedTask {
+  const reviewer = holderOf(team, 'reviewer');
+  const boss = holderOf(team, 'boss');
+  const owner = findBuilder(team, task.owner);
+  const decider = findDecider(team, task.blocker?.owner);
+  const approval = deriveApproval(task, reviewer.name);
   const validationIssue = validateTask(task);
-  const actor = ownerToActor(task.owner);
   const currentSha = task.pr?.headSha ?? task.latestCommit?.sha ?? null;
 
   let quietClock = false;
@@ -354,8 +383,9 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
     }
   }
 
-  if (validationIssue) {
-    const action = `Invalid board record (${task.id}): ${validationIssue}.`;
+  if (validationIssue || !owner) {
+    const issue = validationIssue ?? `${task.owner} is not a builder on the team`;
+    const action = `Invalid board record (${task.id}): ${issue}.`;
     return {
       task,
       actorAction: action,
@@ -364,13 +394,13 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       ownerDeskBubble: `Invalid ${task.id}`,
       lampColor: 'grey',
       lampLabel: 'Unknown',
-      nextPerson: 'Yuvaraj',
+      next: boss,
       ownerActivity: 'blocked',
       quietClock,
       quietHours,
       approval,
       flaggedInvalid: true,
-      validationIssue,
+      validationIssue: issue,
       readyToInspect: null,
       decisionNeeded: null,
       waitingForAstra: null,
@@ -388,8 +418,8 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         ? `PR #${task.pr.number} merged. Record the lesson.`
         : `${task.id} merged. Record the lesson.`;
       const ownerDeskAction = task.pr
-        ? `Waiting for Yuvaraj to record the lesson for PR #${task.pr.number}.`
-        : `Waiting for Yuvaraj to record the lesson for ${task.id}.`;
+        ? `Waiting for ${boss.name} to record the lesson for PR #${task.pr.number}.`
+        : `Waiting for ${boss.name} to record the lesson for ${task.id}.`;
       const actorBubble = task.pr
         ? `Lesson for PR #${task.pr.number}`
         : `Lesson for ${task.id}`;
@@ -399,10 +429,10 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         actorAction,
         actorBubble,
         ownerDeskAction,
-        ownerDeskBubble: 'Waiting on Yuvaraj',
+        ownerDeskBubble: `Waiting on ${boss.name}`,
         lampColor,
         lampLabel,
-        nextPerson: 'Yuvaraj',
+        next: boss,
         ownerActivity: 'idle',
         quietClock: false,
         quietHours: null,
@@ -415,7 +445,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
           title: task.title,
           deskId: task.owner,
           nextAction: actorAction,
-          nextPerson: 'Yuvaraj',
+          nextPerson: boss.name,
           since,
           prNumber: task.pr?.number ?? null,
         },
@@ -433,7 +463,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       ownerDeskBubble: `${task.id} closed`,
       lampColor,
       lampLabel,
-      nextPerson: 'None',
+      next: NOBODY,
       ownerActivity: 'idle',
       quietClock: false,
       quietHours: null,
@@ -457,7 +487,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       ownerDeskBubble: `${task.id} cancelled`,
       lampColor: 'grey',
       lampLabel: 'Unknown',
-      nextPerson: 'None',
+      next: NOBODY,
       ownerActivity: 'idle',
       quietClock: false,
       quietHours: null,
@@ -471,23 +501,22 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
   }
 
   // 3. Blocked on a decision
-  if (task.stage === 'blocked' && task.blocker) {
+  if (task.stage === 'blocked' && task.blocker && decider) {
     const wait = formatDuration(task.blocker.since, snapshotAt);
     const actorAction = `${task.blocker.question} Waiting ${wait}.`;
-    const nextPerson = task.blocker.owner;
-    const ownerActs = nextPerson === actor;
+    const ownerActs = decider.id === owner.id;
     const ownerDeskAction = ownerActs
       ? actorAction
-      : `Waiting for ${nextPerson}'s decision (${wait}).`;
+      : `Waiting for ${decider.name}'s decision (${wait}).`;
     const ownerDeskBubble = ownerActs
       ? `Decide ${task.id}`
-      : `Waiting on ${nextPerson}`;
+      : `Waiting on ${decider.name}`;
     const item: QueueItem = {
       taskId: task.id,
       title: task.title,
       deskId: task.owner,
       nextAction: actorAction,
-      nextPerson,
+      nextPerson: decider.name,
       since: task.blocker.since,
       prNumber: task.pr?.number ?? null,
     };
@@ -499,7 +528,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       ownerDeskBubble,
       lampColor,
       lampLabel,
-      nextPerson,
+      next: decider,
       ownerActivity: 'blocked',
       quietClock,
       quietHours,
@@ -507,8 +536,8 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       flaggedInvalid: false,
       validationIssue: null,
       readyToInspect: null,
-      decisionNeeded: nextPerson === 'Yuvaraj' ? item : null,
-      waitingForAstra: nextPerson === 'Astra' ? item : null,
+      decisionNeeded: decider.id === boss.id ? item : null,
+      waitingForAstra: decider.id === reviewer.id ? item : null,
     };
   }
 
@@ -523,7 +552,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       ownerDeskBubble: `Reopen #${task.pr.number}`,
       lampColor,
       lampLabel,
-      nextPerson: actor,
+      next: owner,
       ownerActivity: 'idle',
       quietClock,
       quietHours,
@@ -548,7 +577,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       ownerDeskBubble: `Fix ${firstFailure.name}`,
       lampColor,
       lampLabel,
-      nextPerson: actor,
+      next: owner,
       ownerActivity: 'typing',
       quietClock,
       quietHours,
@@ -572,7 +601,12 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         ? approval.latestCodeVerdict.headSha ?? currentSha
         : currentSha;
     const shaSuffix = reviewedSha ? ` on ${shortSha(reviewedSha)}` : '';
-    const action = `Astra requested changes${shaSuffix}. Update ${task.id}.`;
+    // The board alone does not say who asked, it may have been a former reviewer
+    const request =
+      approval.latestCodeVerdict?.verdict === 'CHANGES'
+        ? `${reviewer.name} requested changes`
+        : 'Changes were requested';
+    const action = `${request}${shaSuffix}. Update ${task.id}.`;
     return {
       task,
       actorAction: action,
@@ -581,7 +615,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       ownerDeskBubble: `Update ${task.id}`,
       lampColor,
       lampLabel,
-      nextPerson: actor,
+      next: owner,
       ownerActivity: 'typing',
       quietClock,
       quietHours,
@@ -594,12 +628,12 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
     };
   }
 
-  // 6. New push after approval -> Astra owns next review; builder's desk gets a "waiting for" line
+  // 6. New push after approval -> the reviewer owns next review; builder's desk gets a "waiting for" line
   if (approval.status === 'superseded-by-push') {
     const reviewedSha = shortSha(approval.latestCodeVerdict?.headSha);
     const newSha = shortSha(currentSha);
-    const actorAction = `Astra reviewed ${reviewedSha}. Review ${newSha}.`;
-    const ownerDeskAction = `Waiting for Astra's review of ${newSha}.`;
+    const actorAction = `${reviewer.name} reviewed ${reviewedSha}. Review ${newSha}.`;
+    const ownerDeskAction = `Waiting for ${reviewer.name}'s review of ${newSha}.`;
     const since =
       task.reviewRequestedAt ?? task.latestCommit?.at ?? task.startedAt;
     return {
@@ -607,10 +641,10 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       actorAction,
       actorBubble: `Review ${newSha}`,
       ownerDeskAction,
-      ownerDeskBubble: 'Waiting on Astra',
+      ownerDeskBubble: `Waiting on ${reviewer.name}`,
       lampColor,
       lampLabel,
-      nextPerson: 'Astra',
+      next: reviewer,
       ownerActivity: 'idle',
       quietClock,
       quietHours,
@@ -624,7 +658,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         title: task.title,
         deskId: task.owner,
         nextAction: actorAction,
-        nextPerson: 'Astra',
+        nextPerson: reviewer.name,
         since,
         prNumber: task.pr?.number ?? null,
       },
@@ -643,7 +677,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         ownerDeskBubble: `Open PR ${task.id}`,
         lampColor,
         lampLabel,
-        nextPerson: actor,
+        next: owner,
         ownerActivity: 'typing',
         quietClock,
         quietHours,
@@ -665,7 +699,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         ownerDeskBubble: 'Checks pending',
         lampColor,
         lampLabel,
-        nextPerson: 'Viewer',
+        next: VIEWER,
         ownerActivity: 'idle',
         quietClock,
         quietHours,
@@ -690,7 +724,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         ownerDeskBubble: 'Run checks',
         lampColor,
         lampLabel,
-        nextPerson: actor,
+        next: owner,
         ownerActivity: 'typing',
         quietClock,
         quietHours,
@@ -712,7 +746,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         ownerDeskBubble: `Un-draft #${task.pr.number}`,
         lampColor,
         lampLabel,
-        nextPerson: actor,
+        next: owner,
         ownerActivity: 'typing',
         quietClock,
         quietHours,
@@ -734,7 +768,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         ownerDeskBubble: `Retarget #${task.pr.number}`,
         lampColor,
         lampLabel,
-        nextPerson: actor,
+        next: owner,
         ownerActivity: 'typing',
         quietClock,
         quietHours,
@@ -756,7 +790,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         ownerDeskBubble: `Rebase #${task.pr.number}`,
         lampColor,
         lampLabel,
-        nextPerson: actor,
+        next: owner,
         ownerActivity: 'typing',
         quietClock,
         quietHours,
@@ -778,7 +812,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         ownerDeskBubble: 'Waiting on check',
         lampColor: 'amber',
         lampLabel: 'Pending',
-        nextPerson: 'Viewer',
+        next: VIEWER,
         ownerActivity: 'idle',
         quietClock,
         quietHours,
@@ -791,19 +825,19 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       };
     }
 
-    // Everything matches -> Yuvaraj must inspect; builder desk shows waiting-for line
+    // Everything matches -> the boss must inspect; builder desk shows waiting-for line
     const actorAction = `PR #${task.pr.number} passes on ${shortSha(currentSha)}. Inspect on GitHub.`;
-    const ownerDeskAction = `Waiting for Yuvaraj to inspect PR #${task.pr.number}.`;
+    const ownerDeskAction = `Waiting for ${boss.name} to inspect PR #${task.pr.number}.`;
     const since = approval.latestApproved?.at ?? task.startedAt;
     return {
       task,
       actorAction,
       actorBubble: `Inspect PR #${task.pr.number}`,
       ownerDeskAction,
-      ownerDeskBubble: 'Waiting on Yuvaraj',
+      ownerDeskBubble: `Waiting on ${boss.name}`,
       lampColor,
       lampLabel,
-      nextPerson: 'Yuvaraj',
+      next: boss,
       ownerActivity: 'idle',
       quietClock,
       quietHours,
@@ -815,7 +849,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         title: task.title,
         deskId: task.owner,
         nextAction: actorAction,
-        nextPerson: 'Yuvaraj',
+        nextPerson: boss.name,
         since,
         prNumber: task.pr.number,
       },
@@ -824,13 +858,13 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
     };
   }
 
-  // 8. Stage: review (waiting for Astra's initial code review)
+  // 8. Stage: review (waiting for the initial code review)
   if (task.stage === 'review') {
     const sha = shortSha(currentSha);
     const actorAction = task.pr
       ? `Review PR #${task.pr.number} on ${sha}.`
       : `Review ${task.id}.`;
-    const ownerDeskAction = `Waiting for Astra's review of ${sha}.`;
+    const ownerDeskAction = `Waiting for ${reviewer.name}'s review of ${sha}.`;
     const since =
       task.reviewRequestedAt ?? task.latestCommit?.at ?? task.startedAt;
     return {
@@ -838,10 +872,10 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       actorAction,
       actorBubble: `Review ${sha}`,
       ownerDeskAction,
-      ownerDeskBubble: 'Waiting on Astra',
+      ownerDeskBubble: `Waiting on ${reviewer.name}`,
       lampColor,
       lampLabel,
-      nextPerson: 'Astra',
+      next: reviewer,
       ownerActivity: 'idle',
       quietClock,
       quietHours,
@@ -855,25 +889,25 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         title: task.title,
         deskId: task.owner,
         nextAction: actorAction,
-        nextPerson: 'Astra',
+        nextPerson: reviewer.name,
         since,
         prNumber: task.pr?.number ?? null,
       },
     };
   }
 
-  // 9. Stage: tests (Astra writes failing acceptance tests first)
+  // 9. Stage: tests (the reviewer writes failing acceptance tests first)
   if (task.stage === 'tests') {
     const actorAction = `Write failing acceptance tests for ${task.id}.`;
     return {
       task,
       actorAction,
       actorBubble: `Tests for ${task.id}`,
-      ownerDeskAction: `Waiting for Astra's acceptance tests for ${task.id}.`,
-      ownerDeskBubble: 'Waiting on Astra',
+      ownerDeskAction: `Waiting for ${reviewer.name}'s acceptance tests for ${task.id}.`,
+      ownerDeskBubble: `Waiting on ${reviewer.name}`,
       lampColor,
       lampLabel,
-      nextPerson: 'Astra',
+      next: reviewer,
       ownerActivity: 'idle',
       quietClock,
       quietHours,
@@ -887,7 +921,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         title: task.title,
         deskId: task.owner,
         nextAction: actorAction,
-        nextPerson: 'Astra',
+        nextPerson: reviewer.name,
         since: task.reviewRequestedAt ?? task.startedAt,
         prNumber: task.pr?.number ?? null,
       },
@@ -911,11 +945,11 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         task,
         actorAction,
         actorBubble: `Plan ${task.id}`,
-        ownerDeskAction: `Waiting for Astra's plan verdict for ${task.id}.`,
-        ownerDeskBubble: 'Waiting on Astra',
+        ownerDeskAction: `Waiting for ${reviewer.name}'s plan verdict for ${task.id}.`,
+        ownerDeskBubble: `Waiting on ${reviewer.name}`,
         lampColor,
         lampLabel,
-        nextPerson: 'Astra',
+        next: reviewer,
         ownerActivity: 'idle',
         quietClock,
         quietHours,
@@ -929,14 +963,14 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
           title: task.title,
           deskId: task.owner,
           nextAction: actorAction,
-          nextPerson: 'Astra',
+          nextPerson: reviewer.name,
           since: task.reviewRequestedAt ?? task.startedAt,
           prNumber: task.pr?.number ?? null,
         },
       };
     }
     if (latestPlan.verdict === 'PLAN_CHANGES') {
-      const action = `Revise plan for ${task.id} after Astra feedback.`;
+      const action = `Revise plan for ${task.id} after ${reviewer.name} feedback.`;
       return {
         task,
         actorAction: action,
@@ -945,7 +979,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
         ownerDeskBubble: `Revise ${task.id} plan`,
         lampColor,
         lampLabel,
-        nextPerson: actor,
+        next: owner,
         ownerActivity: 'typing',
         quietClock,
         quietHours,
@@ -970,7 +1004,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
       ownerDeskBubble: `Start ${task.id}`,
       lampColor,
       lampLabel,
-      nextPerson: actor,
+      next: owner,
       ownerActivity: 'idle',
       quietClock,
       quietHours,
@@ -996,7 +1030,7 @@ function evaluateTask(task: Task, snapshotAt: string): EvaluatedTask {
     ownerDeskBubble: `Building ${task.id}`,
     lampColor,
     lampLabel,
-    nextPerson: actor,
+    next: owner,
     ownerActivity: 'typing',
     quietClock,
     quietHours,
@@ -1030,6 +1064,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
     ? formatUtcTime(lastVerifiedAt)
     : 'never';
   const stale = state.refresh.status === 'failed';
+  const team = state.team ?? PILOT_TEAM;
 
   if (stale) {
     const staleLine = lastVerifiedAt
@@ -1052,7 +1087,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
         lampColor: isBoss ? null : 'grey',
         lampLabel: isBoss ? null : 'Unknown',
         statusLabel: null,
-        nextPerson: 'Viewer',
+        ...actsNext(VIEWER),
         activity: 'unknown',
         quietClock: false,
         quietHours: null,
@@ -1073,7 +1108,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
 
     const desksById = Object.fromEntries(
       desks.map((d) => [d.deskId, d]),
-    ) as Record<DeskId, DeskView>;
+    ) as DesksById;
 
     return {
       fixtureId: state.id,
@@ -1090,6 +1125,9 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
       queueUnavailable: true,
       desks,
       desksById,
+    // A team that could not be used has no reviewer
+    reviewerName:
+      team.find(({ role }) => role === 'reviewer')?.name ?? 'the reviewer',
       readyToInspect: [],
       decisionsNeeded: [],
       waitingForAstra: [],
@@ -1098,8 +1136,10 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
   }
 
   const evaluated = state.tasks.map((task) =>
-    evaluateTask(task, state.refresh.snapshotAt),
+    evaluateTask(task, state.refresh.snapshotAt, team),
   );
+  const reviewer = holderOf(team, 'reviewer');
+  const boss = holderOf(team, 'boss');
 
   const flaggedTasks = evaluated
     .filter((e) => e.flaggedInvalid && e.validationIssue)
@@ -1125,10 +1165,10 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
 
   // Each builder desk shows active work first, then a pending lesson, then closed tasks.
   const deskRank = (ev: EvaluatedTask): number => {
-    if (ev.nextPerson === 'None') return 2;
+    if (ev.next === NOBODY) return 2;
     return ev.decisionNeeded && ev.task.stage !== 'blocked' ? 1 : 0;
   };
-  const taskByOwner = new Map<TaskOwner, EvaluatedTask>();
+  const taskByOwner = new Map<string, EvaluatedTask>();
   for (const ev of evaluated) {
     const shown = taskByOwner.get(ev.task.owner);
     if (!shown || deskRank(ev) < deskRank(shown)) {
@@ -1136,13 +1176,13 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
     }
   }
 
-  const firstAstraEval =
+  const firstReview =
     waitingForAstra.length > 0
       ? evaluated.find((e) => e.task.id === waitingForAstra[0]!.taskId) ?? null
       : null;
 
   const deskViews = state.desks.map((desk): Omit<DeskView, 'lastCommitLabel'> => {
-    if (desk.id === 'builder' || desk.id === 'second-builder') {
+    if (desk.role === 'builder') {
       const ev = taskByOwner.get(desk.id);
       if (!ev) {
         const availability = desk.enabled ? 'Available' : 'Not enabled';
@@ -1159,7 +1199,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
           lampColor: null,
           lampLabel: null,
           statusLabel: availability,
-          nextPerson: 'None',
+          ...actsNext(NOBODY),
           activity: 'idle',
           quietClock: false,
           quietHours: null,
@@ -1182,7 +1222,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
         lampColor: ev.lampColor,
         lampLabel: ev.lampLabel,
         statusLabel: null,
-        nextPerson: ev.nextPerson,
+        ...actsNext(ev.next),
         activity: ev.ownerActivity,
         quietClock: ev.quietClock,
         quietHours: ev.quietHours,
@@ -1195,28 +1235,28 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
       };
     }
 
-    if (desk.id === 'astra') {
-      if (firstAstraEval) {
+    if (desk.role === 'reviewer') {
+      if (firstReview) {
         return {
           deskId: desk.id,
           label: desk.label,
           occupant: desk.occupant,
           role: desk.role,
           enabled: desk.enabled,
-          nextAction: firstAstraEval.actorAction,
-          roomBubble: firstAstraEval.actorBubble,
-          lampColor: firstAstraEval.lampColor,
-          lampLabel: firstAstraEval.lampLabel,
+          nextAction: firstReview.actorAction,
+          roomBubble: firstReview.actorBubble,
+          lampColor: firstReview.lampColor,
+          lampLabel: firstReview.lampLabel,
           statusLabel: null,
-          nextPerson: 'Astra',
+          ...actsNext(reviewer),
           activity: 'walking-to-review',
-          quietClock: firstAstraEval.quietClock,
-          quietHours: firstAstraEval.quietHours,
+          quietClock: firstReview.quietClock,
+          quietHours: firstReview.quietHours,
           stale: false,
           flaggedInvalid: false,
           validationIssue: null,
-          task: firstAstraEval.task,
-          approval: firstAstraEval.approval,
+          task: firstReview.task,
+          approval: firstReview.approval,
           queueItems: waitingForAstra,
         };
       }
@@ -1234,7 +1274,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
         lampColor: null,
         lampLabel: null,
         statusLabel: availability,
-        nextPerson: 'None',
+        ...actsNext(NOBODY),
         activity: 'idle',
         quietClock: false,
         quietHours: null,
@@ -1255,12 +1295,12 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
           occupant: desk.occupant,
           role: desk.role,
           enabled: desk.enabled,
-          nextAction: 'No tasks waiting for Astra.',
+          nextAction: `No tasks waiting for ${reviewer.name}.`,
           roomBubble: 'Available',
           lampColor: null,
           lampLabel: null,
           statusLabel: 'Available',
-          nextPerson: 'None',
+          ...actsNext(NOBODY),
           activity: 'idle',
           quietClock: false,
           quietHours: null,
@@ -1275,10 +1315,10 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
       const nextAction =
         waitingForAstra.length === 1
           ? waitingForAstra[0]!.nextAction
-          : `${waitingForAstra.length} tasks waiting for Astra. Next: ${waitingForAstra[0]!.taskId}.`;
+          : `${waitingForAstra.length} tasks waiting for ${reviewer.name}. Next: ${waitingForAstra[0]!.taskId}.`;
       const roomBubble =
         waitingForAstra.length === 1
-          ? firstAstraEval?.actorBubble ?? `Review ${waitingForAstra[0]!.taskId}`
+          ? firstReview?.actorBubble ?? `Review ${waitingForAstra[0]!.taskId}`
           : `${waitingForAstra.length} reviews waiting`;
       return {
         deskId: desk.id,
@@ -1288,18 +1328,18 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
         enabled: desk.enabled,
         nextAction,
         roomBubble,
-        lampColor: firstAstraEval?.lampColor ?? 'grey',
-        lampLabel: firstAstraEval?.lampLabel ?? 'Unknown',
+        lampColor: firstReview?.lampColor ?? 'grey',
+        lampLabel: firstReview?.lampLabel ?? 'Unknown',
         statusLabel: null,
-        nextPerson: 'Astra',
+        ...actsNext(reviewer),
         activity: 'walking-to-review',
         quietClock: false,
         quietHours: null,
         stale: false,
         flaggedInvalid: false,
         validationIssue: null,
-        task: firstAstraEval?.task ?? null,
-        approval: firstAstraEval?.approval ?? EMPTY_APPROVAL,
+        task: firstReview?.task ?? null,
+        approval: firstReview?.approval ?? EMPTY_APPROVAL,
         queueItems: waitingForAstra,
       };
     }
@@ -1318,7 +1358,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
         lampColor: null,
         lampLabel: null,
         statusLabel: null,
-        nextPerson: 'Yuvaraj',
+        ...actsNext(boss),
         activity: 'blocked',
         quietClock: false,
         quietHours: null,
@@ -1356,7 +1396,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
         lampColor: null,
         lampLabel: null,
         statusLabel: null,
-        nextPerson: 'Yuvaraj',
+        ...actsNext(boss),
         activity: 'idle',
         quietClock: false,
         quietHours: null,
@@ -1390,7 +1430,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
         lampColor: null,
         lampLabel: null,
         statusLabel: null,
-        nextPerson: 'Yuvaraj',
+        ...actsNext(boss),
         activity: 'blocked',
         quietClock: false,
         quietHours: null,
@@ -1400,6 +1440,37 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
         task: oldestDecision?.task ?? null,
         approval: oldestDecision?.approval ?? EMPTY_APPROVAL,
         queueItems: decisionsNeeded,
+      };
+    }
+
+    // A flagged task whose owner has no builder desk would otherwise be missing from the room
+    const homeless = evaluated.find(
+      (e) =>
+        e.flaggedInvalid &&
+        !state.desks.some((d) => d.role === 'builder' && d.id === e.task.owner),
+    );
+    if (homeless) {
+      return {
+        deskId: desk.id,
+        label: desk.label,
+        occupant: desk.occupant,
+        role: desk.role,
+        enabled: desk.enabled,
+        nextAction: homeless.actorAction,
+        roomBubble: homeless.actorBubble,
+        lampColor: null,
+        lampLabel: null,
+        statusLabel: null,
+        ...actsNext(boss),
+        activity: 'blocked',
+        quietClock: false,
+        quietHours: null,
+        stale: false,
+        flaggedInvalid: true,
+        validationIssue: homeless.validationIssue,
+        task: homeless.task,
+        approval: homeless.approval,
+        queueItems: [],
       };
     }
 
@@ -1414,7 +1485,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
       lampColor: null,
       lampLabel: null,
       statusLabel: null,
-      nextPerson: 'None',
+      ...actsNext(NOBODY),
       activity: 'idle',
       quietClock: false,
       quietHours: null,
@@ -1435,7 +1506,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
 
   const desksById = Object.fromEntries(
     desks.map((d) => [d.deskId, d]),
-  ) as Record<DeskId, DeskView>;
+  ) as DesksById;
 
   return {
     fixtureId: state.id,
@@ -1452,6 +1523,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
     queueUnavailable: false,
     desks,
     desksById,
+    reviewerName: reviewer.name,
     readyToInspect,
     decisionsNeeded,
     waitingForAstra,
