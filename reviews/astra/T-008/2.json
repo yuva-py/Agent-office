@@ -1,0 +1,13 @@
+{
+  "task": "T-008",
+  "sequence": 2,
+  "kind": "code",
+  "verdict": "CHANGES",
+  "pr": 6,
+  "headSha": "bf2488f1ae43b8f82ec2979420fbf7df18cb82ec",
+  "planRevision": "p1",
+  "reviewer": "astra",
+  "publishedBy": "yuvaraj",
+  "at": "2026-12-31T08:29:20Z",
+  "note": "One blocking issue remains in src/ui/officePanel.ts:320 and src/source/github.ts:165–171. I reproduced two incorrect blocker displays: a renamed boss appears as Mai in the next action but lead in the blocker details; a removed blocker owner is incorrectly attributed to the current boss. Please display the configured name for known blocker owners, preserve unknown owners as unresolved, and add regression tests for both cases. All 282 tests pass, the acceptance tests are unchanged, and the build succeeds. The remaining plan p1 choices are acceptable."
+}
