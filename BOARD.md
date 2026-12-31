@@ -75,7 +75,7 @@
   "id": "T-008",
   "title": "Support any roster and reviewer",
   "owner": "builder",
-  "stage": "plan",
+  "stage": "building",
   "planRevision": "p1",
   "branch": "task/T-008-roster",
   "pr": null,

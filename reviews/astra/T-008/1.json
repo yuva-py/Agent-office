@@ -1,0 +1,11 @@
+{
+  "task": "T-008",
+  "sequence": 1,
+  "kind": "plan",
+  "verdict": "PLAN_OK",
+  "planRevision": "p1",
+  "reviewer": "astra",
+  "publishedBy": "yuvaraj",
+  "at": "2026-12-31T08:13:51Z",
+  "note": "PLAN OK — T-008, revision p1 (61575ab)"
+}
