@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TeamMember } from '../state/types';
 import { deriveOfficeView } from '../state/view';
+import type { OfficeView } from '../state/view';
+import { renderDetailPanel } from '../ui/officePanel';
 import base from './__fixtures__/base.json';
 import { createLive } from './live';
 
@@ -125,6 +127,78 @@ describe('Live with a configured team', () => {
     const { view: changes } = await read({ stage: 'changes' }, { team: TEAM, reviews });
     expect(changes.desksById['dev-1']).toMatchObject({ nextPerson: 'Sam', nextRole: 'builder' });
     expect(changes.desksById['dev-1']!.nextAction).toMatch(/^Changes were requested on /);
+  });
+});
+
+/** Just enough of a page to read what the desk panel prints. */
+class FakeElement {
+  dataset = {};
+  own = '';
+  children: (FakeElement | string)[] = [];
+  set textContent(value: string) {
+    this.own = value;
+  }
+  append(...nodes: (FakeElement | string)[]) {
+    this.children.push(...nodes);
+  }
+  replaceChildren() {
+    this.children = [];
+  }
+  setAttribute() {}
+  addEventListener() {}
+  lines(): string[] {
+    const inner = this.children.flatMap((child) =>
+      typeof child === 'string' ? [child] : child.lines(),
+    );
+    return this.own ? [this.own, ...inner] : inner;
+  }
+}
+
+function blockerFact(view: OfficeView, deskId: string): string | undefined {
+  vi.stubGlobal('document', { createElement: () => new FakeElement() });
+  const panel = new FakeElement();
+  renderDetailPanel(
+    panel as unknown as HTMLElement,
+    view,
+    view.desksById[deskId]!,
+    () => {},
+  );
+  const lines = panel.lines();
+  const at = lines.indexOf('Blocker');
+  return at < 0 ? undefined : lines[at + 1];
+}
+
+describe('Blocker details in the desk panel', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const blocked = (owner: unknown) => ({
+    stage: 'blocked',
+    blocker: { owner, question: 'Ship?', since: AT },
+  });
+
+  it('shows the current name of a renamed boss, not their ID', async () => {
+    const team = TEAM.map((m) => (m.id === 'lead' ? { ...m, name: 'Mai' } : m));
+    const { view } = await read(blocked('lead'), { team });
+    expect(view.desksById['dev-1']!.nextAction).toContain('Mai');
+    expect(blockerFact(view, 'dev-1')).toBe('Mai: Ship?');
+  });
+
+  it.each([
+    ['a removed member', 'old-lead', 'old-lead (not on the team): Ship?'],
+    ['a pilot name outside the team', 'Yuvaraj', 'Yuvaraj (not on the team): Ship?'],
+    ['no owner at all', undefined, 'Nobody named: Ship?'],
+  ])('never credits the boss with a blocker of %s', async (_, owner, fact) => {
+    const { view } = await read(blocked(owner), { team: TEAM });
+    expect(blockerFact(view, 'dev-1')).toBe(fact);
+    expect(view.flaggedTasks).toEqual([
+      { taskId: 'T-1', reason: 'blocker.owner is missing or invalid' },
+    ]);
+    expect(view.decisionsNeeded).toEqual([]);
+  });
+
+  it('keeps an unknown owner unresolved for the pilot team too', async () => {
+    const { view } = await read({ owner: 'builder', ...blocked('Mira') });
+    expect(blockerFact(view, 'builder')).toBe('Mira (not on the team): Ship?');
   });
 });
 

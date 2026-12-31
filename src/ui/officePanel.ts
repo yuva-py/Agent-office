@@ -316,8 +316,8 @@ export function renderDetailPanel(
 
   addFact('Approval', desk.approval.label);
 
-  if (task.blocker) {
-    addFact('Blocker', `${task.blocker.owner}: ${task.blocker.question}`);
+  if (desk.blockerLabel) {
+    addFact('Blocker', desk.blockerLabel);
   }
 
   container.append(refreshDl);

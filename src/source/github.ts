@@ -167,7 +167,8 @@ function parseBoardRecord(
       owner: need(
         findDecider(members, raw.blocker.owner)?.id,
         'blocker.owner',
-        holderOf(members, 'boss').id,
+        // Kept as written, so nobody else is named as the one who decides
+        text(raw.blocker.owner) ?? '',
       ),
       question: need(text(raw.blocker.question), 'blocker.question', ''),
       since: need(isoTime(raw.blocker.since), 'blocker.since', ''),

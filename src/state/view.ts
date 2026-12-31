@@ -66,6 +66,8 @@ export interface DeskView {
   task: Task | null;
   /** The task's latest commit as shown in the desk panel and the text view, null without a task. */
   lastCommitLabel: string | null;
+  /** Who the task waits for and why, null without a blocker. */
+  blockerLabel: string | null;
   approval: ApprovalSummary;
   queueItems: QueueItem[];
 }
@@ -154,6 +156,17 @@ function describeLastCommit(task: Task, snapshotAt: string): string {
   const firstLine = commit.message.split(/\r?\n/)[0] ?? '';
   const age = formatDuration(commit.at, snapshotAt);
   return `${shortSha(commit.sha)} — ${firstLine} · ${commit.author} · ${age} ago`;
+}
+
+function describeBlocker(
+  { blocker }: Task,
+  team: readonly TeamMember[],
+): string | null {
+  if (!blocker) return null;
+  const who =
+    findDecider(team, blocker.owner)?.name ??
+    (blocker.owner ? `${blocker.owner} (not on the team)` : 'Nobody named');
+  return `${who}: ${blocker.question}`;
 }
 
 /** A member, or nobody on the team. Compare these as objects: names are only for display. */
@@ -1096,6 +1109,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
         validationIssue: null,
         task: null,
         lastCommitLabel: 'Unknown',
+        blockerLabel: null,
         approval: {
           status: 'none',
           label: 'Unverified — refresh failed',
@@ -1181,7 +1195,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
       ? evaluated.find((e) => e.task.id === waitingForAstra[0]!.taskId) ?? null
       : null;
 
-  const deskViews = state.desks.map((desk): Omit<DeskView, 'lastCommitLabel'> => {
+  const deskViews = state.desks.map((desk): Omit<DeskView, 'lastCommitLabel' | 'blockerLabel'> => {
     if (desk.role === 'builder') {
       const ev = taskByOwner.get(desk.id);
       if (!ev) {
@@ -1502,6 +1516,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
     lastCommitLabel: desk.task
       ? describeLastCommit(desk.task, state.refresh.snapshotAt)
       : null,
+    blockerLabel: desk.task ? describeBlocker(desk.task, team) : null,
   }));
 
   const desksById = Object.fromEntries(

@@ -8,11 +8,12 @@ Branch `task/T-008-roster`, built from plan p1 after Astra's PLAN OK. Next: Astr
 - **No team set** means the pilot team: `builder`, `second-builder`, `astra` and `yuvaraj`. The app sets none yet, so it looks the same as before. The screen for it is T-011, saving it is T-012.
 - **IDs decide, names are shown**: board owners, blocker owners, `reviews/<reviewer id>/` and the `reviewer` in a verdict are IDs. Blockers that use the four pilot names still work while those IDs are on the team.
 - **A replaced reviewer**: only the current reviewer's folder is read, so older verdicts neither approve nor block. A task still in `changes` then says "Changes were requested", without naming anyone.
+- **Blockers** show the owner's current name. An owner who is not on the team stays as written, marked "not on the team", and the task is flagged.
 - **An unknown owner** is flagged. With a configured team the task is on no builder's desk, and the boss's office shows it when nothing else waits there. Without one it stays on the first builder's desk, as before.
 - **Desks**: people's desks use their ID. `meeting-table` and `boss-office` are places and cannot be used as IDs. `desksById` can lack a person, so TypeScript asks for a check.
 - **The room** seats people by role (`src/room/seats.ts`): the first two builders, the reviewer and the boss. Further builders have a desk button and a table row until T-009.
 - **`waitingForAstra`** keeps its name in code only. The page shows the reviewer's name.
-- **Verified**: 282 tests pass (58 acceptance, 224 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium with a stand-in for the Worker, once with the pilot team and once with five other people.
+- **Verified**: 287 tests pass (58 acceptance, 229 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium with a stand-in for the Worker, once with the pilot team and once with five other people.
 - **Not verified yet**: Live with the real GitHub through the deployed Worker.
 
 ---
@@ -139,7 +140,7 @@ Merged in PR #1.
 
 ```bash
 npm install
-npm test        # 282 tests, no network
+npm test        # 287 tests, no network
 npm run build   # both type checks, then vite build
 ```
 
