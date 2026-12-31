@@ -26,7 +26,7 @@ describe('deriveOfficeView — all 4 M0b fixtures', () => {
     expect(view.lastVerifiedUtc).toBe('10:15 UTC');
 
     // Builder desk: failing check goes back to Builder with red lamp
-    const builder = view.desksById['builder'];
+    const builder = view.desksById['builder']!;
     expect(builder.nextAction).toBe(
       'Empty history failed on c08eb91. Open test log.',
     );
@@ -36,7 +36,7 @@ describe('deriveOfficeView — all 4 M0b fixtures', () => {
     expect(builder.activity).toBe('typing');
 
     // Second builder desk: Yuvaraj must act, so Second builder shows a waiting-for line
-    const second = view.desksById['second-builder'];
+    const second = view.desksById['second-builder']!;
     expect(second.nextAction).toBe(
       'Waiting for Yuvaraj to record the lesson for PR #14.',
     );
@@ -46,9 +46,9 @@ describe('deriveOfficeView — all 4 M0b fixtures', () => {
 
     // Astra & meeting table: no reviews waiting -> Available (no test lamp)
     expect(view.waitingForAstra).toHaveLength(0);
-    expect(view.desksById['astra'].nextPerson).toBe('None');
-    expect(view.desksById['astra'].lampColor).toBeNull();
-    expect(view.desksById['astra'].statusLabel).toBe('Available');
+    expect(view.desksById['astra']!.nextPerson).toBe('None');
+    expect(view.desksById['astra']!.lampColor).toBeNull();
+    expect(view.desksById['astra']!.statusLabel).toBe('Available');
     expect(view.desksById['meeting-table'].nextAction).toBe(
       'No tasks waiting for Astra.',
     );
@@ -72,7 +72,7 @@ describe('deriveOfficeView — all 4 M0b fixtures', () => {
     expect(view.queueUnavailable).toBe(false);
 
     // Builder desk shows a waiting-for line while Astra owns the review
-    const builder = view.desksById['builder'];
+    const builder = view.desksById['builder']!;
     expect(builder.nextAction).toBe("Waiting for Astra's review of c08eb91.");
     expect(builder.lampColor).toBe('green');
     expect(builder.lampLabel).toBe('Pass');
@@ -84,7 +84,7 @@ describe('deriveOfficeView — all 4 M0b fixtures', () => {
     expect(builder.approval.latestApproved?.headSha).toContain('7aa31c2');
 
     // Only Astra desk & meeting table carry the review action line
-    const astra = view.desksById['astra'];
+    const astra = view.desksById['astra']!;
     expect(astra.nextAction).toBe('Astra reviewed 7aa31c2. Review c08eb91.');
     expect(astra.nextPerson).toBe('Astra');
     expect(astra.lampColor).toBe('green');
@@ -97,9 +97,9 @@ describe('deriveOfficeView — all 4 M0b fixtures', () => {
     expect(view.waitingForAstra[0]?.taskId).toBe('T-004');
 
     // Second builder is disabled -> Not enabled, no test lamp
-    expect(view.desksById['second-builder'].nextPerson).toBe('None');
-    expect(view.desksById['second-builder'].lampColor).toBeNull();
-    expect(view.desksById['second-builder'].statusLabel).toBe('Not enabled');
+    expect(view.desksById['second-builder']!.nextPerson).toBe('None');
+    expect(view.desksById['second-builder']!.lampColor).toBeNull();
+    expect(view.desksById['second-builder']!.statusLabel).toBe('Not enabled');
 
     // Boss's office ready queue MUST be empty and show no test lamp
     expect(view.readyToInspect).toHaveLength(0);
@@ -114,7 +114,7 @@ describe('deriveOfficeView — all 4 M0b fixtures', () => {
     expect(view.stale).toBe(false);
 
     // Builder desk: waiting on Yuvaraj's decision (3h)
-    const builder = view.desksById['builder'];
+    const builder = view.desksById['builder']!;
     expect(builder.nextAction).toBe("Waiting for Yuvaraj's decision (3h).");
     expect(builder.nextPerson).toBe('Yuvaraj');
     expect(builder.activity).toBe('blocked');
@@ -122,7 +122,7 @@ describe('deriveOfficeView — all 4 M0b fixtures', () => {
     expect(builder.lampLabel).toBe('Pass');
 
     // Second builder desk: waiting on Yuvaraj to inspect PR #19
-    const second = view.desksById['second-builder'];
+    const second = view.desksById['second-builder']!;
     expect(second.nextAction).toBe('Waiting for Yuvaraj to inspect PR #19.');
     expect(second.nextPerson).toBe('Yuvaraj');
     expect(second.lampColor).toBe('green');
@@ -197,7 +197,7 @@ describe('deriveOfficeView — queue honesty & edge rules from SPEC-v0.4', () =>
     });
 
     const view = deriveOfficeView(state);
-    const second = view.desksById['second-builder'];
+    const second = view.desksById['second-builder']!;
     expect(second.approval.status).toBe('overridden-by-changes');
     expect(second.nextPerson).toBe('Second builder');
     expect(second.nextAction).toContain('Astra requested changes on 9d3e11a');
@@ -210,7 +210,7 @@ describe('deriveOfficeView — queue honesty & edge rules from SPEC-v0.4', () =>
     task.checks[1] = { name: 'Acceptance tests', status: 'fail' };
 
     const view = deriveOfficeView(state);
-    const second = view.desksById['second-builder'];
+    const second = view.desksById['second-builder']!;
     expect(second.lampColor).toBe('red');
     expect(second.lampLabel).toBe('Fail');
     expect(second.nextPerson).toBe('Second builder');
@@ -226,8 +226,8 @@ describe('deriveOfficeView — queue honesty & edge rules from SPEC-v0.4', () =>
     task.latestCommit!.at = '2026-12-29T08:00:00Z'; // 26h15m before 2026-12-30T10:15:00Z
 
     const view = deriveOfficeView(state);
-    expect(view.desksById['builder'].quietClock).toBe(true);
-    expect(view.desksById['builder'].quietHours).toBe(26);
+    expect(view.desksById['builder']!.quietClock).toBe(true);
+    expect(view.desksById['builder']!.quietHours).toBe(26);
   });
 
   it('flags invalid board records and keeps them out of queues', () => {
@@ -239,8 +239,8 @@ describe('deriveOfficeView — queue honesty & edge rules from SPEC-v0.4', () =>
     expect(view.flaggedTasks).toHaveLength(1);
     expect(view.flaggedTasks[0]?.taskId).toBe('T-004');
     expect(view.decisionsNeeded).toHaveLength(0);
-    expect(view.desksById['builder'].flaggedInvalid).toBe(true);
-    expect(view.desksById['builder'].lampColor).toBe('grey');
+    expect(view.desksById['builder']!.flaggedInvalid).toBe(true);
+    expect(view.desksById['builder']!.lampColor).toBe('grey');
   });
 
   it('orders waiting-for-Astra tasks in request order (oldest first)', () => {
@@ -291,14 +291,14 @@ describe('deriveOfficeView — queue honesty & edge rules from SPEC-v0.4', () =>
 
     const pendingView = deriveOfficeView(state);
     expect(pendingView.readyToInspect).toHaveLength(0);
-    expect(pendingView.desksById['second-builder'].lampColor).toBe('amber');
-    expect(pendingView.desksById['second-builder'].lampLabel).toBe('Pending');
+    expect(pendingView.desksById['second-builder']!.lampColor).toBe('amber');
+    expect(pendingView.desksById['second-builder']!.lampLabel).toBe('Pending');
 
     task.checks[0] = { name: 'Unit tests', status: 'pass' };
     task.pr!.draft = true;
     const draftView = deriveOfficeView(state);
     expect(draftView.readyToInspect).toHaveLength(0);
-    expect(draftView.desksById['second-builder'].nextAction).toContain('draft');
+    expect(draftView.desksById['second-builder']!.nextAction).toContain('draft');
   });
 
   it('formats UTC times and relative durations deterministically', () => {
@@ -316,23 +316,23 @@ describe('deriveOfficeView — distinct per-desk lines & lamps only where tests 
   it('gives the action line only to the actor who must act and a waiting-for line to everyone else', () => {
     // 1. Waiting on Astra after new push
     const pushView = deriveOfficeView(getFixtureById('new-push-after-approval'));
-    expect(pushView.desksById['astra'].nextAction).toBe(
+    expect(pushView.desksById['astra']!.nextAction).toBe(
       'Astra reviewed 7aa31c2. Review c08eb91.',
     );
     expect(pushView.desksById['meeting-table'].nextAction).toBe(
       'Astra reviewed 7aa31c2. Review c08eb91.',
     );
-    expect(pushView.desksById['builder'].nextAction).toBe(
+    expect(pushView.desksById['builder']!.nextAction).toBe(
       "Waiting for Astra's review of c08eb91.",
     );
-    expect(pushView.desksById['builder'].nextAction).not.toBe(
-      pushView.desksById['astra'].nextAction,
+    expect(pushView.desksById['builder']!.nextAction).not.toBe(
+      pushView.desksById['astra']!.nextAction,
     );
 
     // 2. Waiting on Yuvaraj (decision + inspection)
     const blockedView = deriveOfficeView(getFixtureById('blocked-decision'));
-    expect(blockedView.desksById['builder'].nextAction).toMatch(/^Waiting for Yuvaraj/);
-    expect(blockedView.desksById['second-builder'].nextAction).toMatch(
+    expect(blockedView.desksById['builder']!.nextAction).toMatch(/^Waiting for Yuvaraj/);
+    expect(blockedView.desksById['second-builder']!.nextAction).toMatch(
       /^Waiting for Yuvaraj/,
     );
     expect(blockedView.decisionsNeeded[0]?.nextAction).toBe(
@@ -348,13 +348,13 @@ describe('deriveOfficeView — distinct per-desk lines & lamps only where tests 
     t004.stage = 'review';
     t004.checks = [{ name: 'Unit tests', status: 'pass' }];
     const reviewView = deriveOfficeView(reviewState);
-    expect(reviewView.desksById['astra'].nextAction).toBe(
+    expect(reviewView.desksById['astra']!.nextAction).toBe(
       'Review PR #18 on c08eb91.',
     );
     expect(reviewView.desksById['meeting-table'].nextAction).toBe(
       'Review PR #18 on c08eb91.',
     );
-    expect(reviewView.desksById['builder'].nextAction).toBe(
+    expect(reviewView.desksById['builder']!.nextAction).toBe(
       "Waiting for Astra's review of c08eb91.",
     );
   });
@@ -364,13 +364,13 @@ describe('deriveOfficeView — distinct per-desk lines & lamps only where tests 
     const f1 = deriveOfficeView(getFixtureById('builder-working'));
     expect(f1.desksById['boss-office'].lampColor).toBeNull();
     expect(f1.desksById['boss-office'].lampLabel).toBeNull();
-    expect(f1.desksById['astra'].lampColor).toBeNull();
-    expect(f1.desksById['astra'].statusLabel).toBe('Available');
+    expect(f1.desksById['astra']!.lampColor).toBeNull();
+    expect(f1.desksById['astra']!.statusLabel).toBe('Available');
 
     // Disabled desk -> Not enabled, no lamp
     const f2 = deriveOfficeView(getFixtureById('new-push-after-approval'));
-    expect(f2.desksById['second-builder'].lampColor).toBeNull();
-    expect(f2.desksById['second-builder'].statusLabel).toBe('Not enabled');
+    expect(f2.desksById['second-builder']!.lampColor).toBeNull();
+    expect(f2.desksById['second-builder']!.statusLabel).toBe('Not enabled');
     expect(f2.desksById['boss-office'].lampColor).toBeNull();
 
     // Task with missing check results -> grey Unknown lamp
@@ -378,9 +378,9 @@ describe('deriveOfficeView — distinct per-desk lines & lamps only where tests 
     const t004 = missingChecksState.tasks.find((t) => t.id === 'T-004')!;
     t004.checks = [];
     const missingView = deriveOfficeView(missingChecksState);
-    expect(missingView.desksById['builder'].lampColor).toBe('grey');
-    expect(missingView.desksById['builder'].lampLabel).toBe('Unknown');
-    expect(missingView.desksById['builder'].statusLabel).toBeNull();
+    expect(missingView.desksById['builder']!.lampColor).toBe('grey');
+    expect(missingView.desksById['builder']!.lampLabel).toBe('Unknown');
+    expect(missingView.desksById['builder']!.statusLabel).toBeNull();
   });
 });
 
@@ -426,7 +426,7 @@ describe('deriveOfficeView — M1 review against SPEC-v0.4', () => {
     addChanges(task, task.pr!.headSha);
     const view = deriveOfficeView(state);
     expect(view.waitingForAstra).toHaveLength(0);
-    expect(view.desksById['second-builder'].nextPerson).toBe('Second builder');
+    expect(view.desksById['second-builder']!.nextPerson).toBe('Second builder');
   });
 
   it('never counts an approval without a head, on a short head, or for another PR', () => {
@@ -455,7 +455,7 @@ describe('deriveOfficeView — M1 review against SPEC-v0.4', () => {
       Object.assign(task.pr!, edit);
       const view = deriveOfficeView(state);
       expect(view.readyToInspect).toHaveLength(0);
-      expect(view.desksById['second-builder'].nextAction).toContain(reason);
+      expect(view.desksById['second-builder']!.nextAction).toContain(reason);
     }
   });
 
@@ -473,14 +473,14 @@ describe('deriveOfficeView — M1 review against SPEC-v0.4', () => {
     const state = cloneFixture('builder-working');
     state.tasks[0]!.stage = 'plan';
     state.tasks[0]!.verdicts = [];
-    expect(deriveOfficeView(state).desksById['builder'].nextPerson).toBe('Astra');
+    expect(deriveOfficeView(state).desksById['builder']!.nextPerson).toBe('Astra');
   });
 
   it('shows active work on a desk ahead of an older merged task', () => {
     const state = cloneFixture('builder-working');
     for (const task of state.tasks) task.owner = 'builder';
     state.tasks.reverse();
-    expect(deriveOfficeView(state).desksById['builder'].task?.id).toBe('T-004');
+    expect(deriveOfficeView(state).desksById['builder']!.task?.id).toBe('T-004');
   });
 });
 
@@ -491,10 +491,10 @@ describe('deriveOfficeView — last commit label', () => {
     );
     const label =
       'c08eb91 — Trim trailing carriage return in commit subject line · Claude Code · 8m ago';
-    expect(desksById['builder'].lastCommitLabel).toBe(label);
-    expect(desksById['astra'].lastCommitLabel).toBe(label);
+    expect(desksById['builder']!.lastCommitLabel).toBe(label);
+    expect(desksById['astra']!.lastCommitLabel).toBe(label);
     expect(desksById['meeting-table'].lastCommitLabel).toBe(label);
-    expect(desksById['second-builder'].lastCommitLabel).toBeNull();
+    expect(desksById['second-builder']!.lastCommitLabel).toBeNull();
     expect(desksById['boss-office'].lastCommitLabel).toBeNull();
   });
 
@@ -503,7 +503,7 @@ describe('deriveOfficeView — last commit label', () => {
     const task = state.tasks.find((t) => t.id === 'T-004')!;
     task.latestCommit = null;
     task.recordIssue = 'PR #18 was not found';
-    expect(deriveOfficeView(state).desksById['builder'].lastCommitLabel).toBe(
+    expect(deriveOfficeView(state).desksById['builder']!.lastCommitLabel).toBe(
       'Unknown',
     );
   });

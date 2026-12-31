@@ -35,7 +35,7 @@ export function createLive(
     isRefreshing: () => refreshing,
     current: () =>
       source?.current() ??
-      unreadState(null, now().toISOString(), CHOOSE_FIRST),
+      unreadState(null, now().toISOString(), CHOOSE_FIRST, config.team),
     rateLimit: () => source?.rateLimit() ?? null,
     choose(fullName) {
       if (fullName === chosen) return false;

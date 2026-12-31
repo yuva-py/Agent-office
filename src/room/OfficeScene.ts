@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
 import type { DeskId } from '../state/types';
 import type { DeskView, LampColor, OfficeView } from '../state/view';
+import { seatDesks } from './seats';
+import type { Seat } from './seats';
 
 interface StationConfig {
-  deskId: DeskId;
-  label: string;
+  seat: Seat;
   /** Center of the clickable furniture/zone */
   x: number;
   y: number;
@@ -23,7 +24,7 @@ interface StationConfig {
 }
 
 interface CharacterStyle {
-  deskId: DeskId;
+  seat: Seat;
   shirt: number;
   shirtShade: number;
   hair: number;
@@ -62,6 +63,7 @@ interface StationVisual {
   lampText: Phaser.GameObjects.Text | null;
   screenGlow: Phaser.GameObjects.Rectangle | null;
   quietText: Phaser.GameObjects.Text;
+  nameText: Phaser.GameObjects.Text;
   bossBoardText: Phaser.GameObjects.Text | null;
   meetingFolders: Phaser.GameObjects.Graphics | null;
 }
@@ -102,8 +104,7 @@ const LAMP_STYLES: Record<
 
 const STATIONS: StationConfig[] = [
   {
-    deskId: 'builder',
-    label: 'Builder',
+    seat: 'first-builder',
     x: 150,
     y: 192,
     hitWidth: 210,
@@ -117,8 +118,7 @@ const STATIONS: StationConfig[] = [
     accent: 0x38bdf8,
   },
   {
-    deskId: 'second-builder',
-    label: 'Second builder',
+    seat: 'second-builder',
     x: 150,
     y: 412,
     hitWidth: 210,
@@ -132,8 +132,7 @@ const STATIONS: StationConfig[] = [
     accent: 0xa78bfa,
   },
   {
-    deskId: 'astra',
-    label: 'Astra',
+    seat: 'reviewer',
     x: 432,
     y: 192,
     hitWidth: 210,
@@ -147,8 +146,7 @@ const STATIONS: StationConfig[] = [
     accent: 0xf472b6,
   },
   {
-    deskId: 'meeting-table',
-    label: 'Meeting table',
+    seat: 'meeting-table',
     x: 432,
     y: 412,
     hitWidth: 228,
@@ -162,8 +160,7 @@ const STATIONS: StationConfig[] = [
     accent: 0x34d399,
   },
   {
-    deskId: 'boss-office',
-    label: "Boss's office",
+    seat: 'boss-office',
     x: 742,
     y: 292,
     hitWidth: 226,
@@ -180,7 +177,7 @@ const STATIONS: StationConfig[] = [
 
 const CHARACTERS: CharacterStyle[] = [
   {
-    deskId: 'builder',
+    seat: 'first-builder',
     shirt: 0x2563eb,
     shirtShade: 0x1d4ed8,
     hair: 0x1e293b,
@@ -193,7 +190,7 @@ const CHARACTERS: CharacterStyle[] = [
     meetingY: 388,
   },
   {
-    deskId: 'second-builder',
+    seat: 'second-builder',
     shirt: 0x7c3aed,
     shirtShade: 0x6d28d9,
     hair: 0x451a03,
@@ -206,7 +203,7 @@ const CHARACTERS: CharacterStyle[] = [
     meetingY: 422,
   },
   {
-    deskId: 'astra',
+    seat: 'reviewer',
     shirt: 0xdb2777,
     shirtShade: 0xbe185d,
     hair: 0x312e81,
@@ -219,7 +216,7 @@ const CHARACTERS: CharacterStyle[] = [
     meetingY: 364,
   },
   {
-    deskId: 'boss-office',
+    seat: 'boss-office',
     shirt: 0x0f766e,
     shirtShade: 0x115e59,
     hair: 0x0f172a,
@@ -242,11 +239,12 @@ export interface OfficeSceneConfig {
 
 export class OfficeScene extends Phaser.Scene {
   private currentView: OfficeView;
+  private seated: ReturnType<typeof seatDesks>;
   private selectedDeskId: DeskId;
   private reducedMotion: boolean;
   private onSelectDesk: (deskId: DeskId) => void;
-  private stations = new Map<DeskId, StationVisual>();
-  private characters = new Map<DeskId, CharacterSprite>();
+  private stations = new Map<Seat, StationVisual>();
+  private characters = new Map<Seat, CharacterSprite>();
   private lastCommitByDesk = new Map<DeskId, string>();
   private staleRibbonBg!: Phaser.GameObjects.Rectangle;
   private staleRibbonText!: Phaser.GameObjects.Text;
@@ -257,6 +255,7 @@ export class OfficeScene extends Phaser.Scene {
   constructor(config: OfficeSceneConfig) {
     super({ key: 'OfficeScene' });
     this.currentView = config.initialView;
+    this.seated = seatDesks(config.initialView.desks);
     this.selectedDeskId = config.initialSelectedDesk;
     this.reducedMotion = config.reducedMotion;
     this.onSelectDesk = config.onSelectDesk;
@@ -273,13 +272,13 @@ export class OfficeScene extends Phaser.Scene {
     // 2. Large 3x pixel characters (drawn behind desk front edge, above floor)
     for (const style of CHARACTERS) {
       const sprite = this.createBigPixelCharacter(style);
-      this.characters.set(style.deskId, sprite);
+      this.characters.set(style.seat, sprite);
     }
 
     // 3. Foreground furniture (desks, monitors, meeting table, lamps) + bubbles & hit zones
     for (const cfg of STATIONS) {
       const visual = this.createStationForeground(cfg);
-      this.stations.set(cfg.deskId, visual);
+      this.stations.set(cfg.seat, visual);
     }
 
     // 4. Compact stale ribbon only shown when refresh failed
@@ -321,7 +320,7 @@ export class OfficeScene extends Phaser.Scene {
     const typingCycle = Math.sin(this.animElapsed / 180);
     const walkCycle = Math.sin(this.animElapsed / 110);
 
-    for (const [deskId, char] of this.characters) {
+    for (const [seat, char] of this.characters) {
       if (char.typingBurstMs > 0) {
         char.typingBurstMs = Math.max(0, char.typingBurstMs - delta);
       }
@@ -352,7 +351,7 @@ export class OfficeScene extends Phaser.Scene {
           char.leftArm.y = 10 + (typingCycle > 0 ? -4 : 1);
           char.rightArm.y = 10 + (typingCycle > 0 ? 1 : -4);
           char.bodyG.y = typingCycle > 0.4 ? -1 : 0;
-          const visual = this.stations.get(deskId);
+          const visual = this.stations.get(seat);
           if (visual?.screenGlow) {
             visual.screenGlow.alpha = 0.72 + 0.16 * ((typingCycle + 1) / 2);
           }
@@ -365,19 +364,19 @@ export class OfficeScene extends Phaser.Scene {
 
       // Depth-sort character smoothly relative to desks
       char.container.setDepth(Math.round(char.container.y / 10));
-      this.showBubbleOnlyWhenHome(deskId, char);
+      this.showBubbleOnlyWhenHome(seat, char);
     }
   }
 
   /** A desk bubble belongs to the person sitting there, so hide it while they are away. */
-  private showBubbleOnlyWhenHome(deskId: DeskId, char: CharacterSprite): void {
-    const visual = this.stations.get(deskId);
+  private showBubbleOnlyWhenHome(seat: Seat, char: CharacterSprite): void {
+    const visual = this.stations.get(seat);
     if (!visual) return;
     const atHome =
       Math.hypot(
         char.container.x - char.style.homeX,
         char.container.y - char.style.homeY,
-      ) <= 2;
+      ) <= 2 && this.seated[seat] !== undefined;
     visual.bubbleBg.setVisible(atHome);
     visual.bubbleText.setVisible(atHome);
   }
@@ -385,6 +384,7 @@ export class OfficeScene extends Phaser.Scene {
   public setOfficeView(view: OfficeView): void {
     const prevCommits = new Map(this.lastCommitByDesk);
     this.currentView = view;
+    this.seated = seatDesks(view.desks);
 
     if (this.ready) {
       // Detect newly appeared commits on builder desks to trigger typing burst
@@ -393,9 +393,8 @@ export class OfficeScene extends Phaser.Scene {
         if (sha) {
           const prev = prevCommits.get(desk.deskId);
           if (prev && prev !== sha) {
-            const char = this.characters.get(desk.deskId);
-            if (char) {
-              char.typingBurstMs = 2600;
+            for (const [seat, char] of this.characters) {
+              if (this.seated[seat] === desk) char.typingBurstMs = 2600;
             }
           }
           this.lastCommitByDesk.set(desk.deskId, sha);
@@ -420,7 +419,7 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   private snapCharactersToFinalPoses(): void {
-    for (const [deskId, char] of this.characters) {
+    for (const [seat, char] of this.characters) {
       char.container.x = char.targetX;
       char.container.y = char.targetY;
       char.leftArm.y = 10;
@@ -429,12 +428,12 @@ export class OfficeScene extends Phaser.Scene {
       char.rightFoot.y = 30;
       char.bodyG.y = 0;
       char.container.setDepth(Math.round(char.container.y / 10));
-      this.showBubbleOnlyWhenHome(deskId, char);
+      this.showBubbleOnlyWhenHome(seat, char);
 
-      const visual = this.stations.get(deskId);
-      const deskView = this.currentView.desksById[deskId];
+      const visual = this.stations.get(seat);
+      const deskView = this.seated[seat];
       if (visual?.screenGlow) {
-        visual.screenGlow.alpha = deskView?.stale ? 0.25 : 0.78;
+        visual.screenGlow.alpha = !deskView || deskView.stale ? 0.25 : 0.78;
       }
     }
   }
@@ -583,7 +582,7 @@ export class OfficeScene extends Phaser.Scene {
   private createStationBase(cfg: StationConfig): void {
     const g = this.add.graphics().setDepth(2);
     // Subtle warm floor mat under each desk
-    if (cfg.deskId !== 'meeting-table' && cfg.deskId !== 'boss-office') {
+    if (cfg.seat !== 'meeting-table' && cfg.seat !== 'boss-office') {
       g.fillStyle(0x1e293b, 0.45);
       g.fillRoundedRect(cfg.x - 86, cfg.y - 68, 172, 122, 10);
       // Office chair backrest peeking behind character
@@ -591,7 +590,7 @@ export class OfficeScene extends Phaser.Scene {
       g.fillRoundedRect(cfg.x - 26, cfg.y - 52, 52, 30, 6);
       g.fillStyle(0x475569, 1);
       g.fillRoundedRect(cfg.x - 22, cfg.y - 48, 44, 22, 4);
-    } else if (cfg.deskId === 'boss-office') {
+    } else if (cfg.seat === 'boss-office') {
       // Executive high-back chair
       g.fillStyle(0x1e293b, 1);
       g.fillRoundedRect(cfg.x - 30, cfg.y - 62, 60, 40, 8);
@@ -682,9 +681,9 @@ export class OfficeScene extends Phaser.Scene {
     const leftFoot = this.add.rectangle(-8, 30, 12, 9, style.pants).setStrokeStyle(1, 0x020617);
     const rightFoot = this.add.rectangle(8, 30, 12, 9, style.pants).setStrokeStyle(1, 0x020617);
 
-    // Small review clipboard carried by Astra when reviewing
+    // Small review clipboard carried by the reviewer when reviewing
     let clipboard: Phaser.GameObjects.Rectangle | null = null;
-    if (style.deskId === 'astra') {
+    if (style.seat === 'reviewer') {
       clipboard = this.add
         .rectangle(26, 12, 12, 16, 0xfef08a)
         .setStrokeStyle(2, 0x92400e)
@@ -720,7 +719,7 @@ export class OfficeScene extends Phaser.Scene {
     let bossBoardText: Phaser.GameObjects.Text | null = null;
     let meetingFolders: Phaser.GameObjects.Graphics | null = null;
 
-    if (cfg.deskId === 'meeting-table') {
+    if (cfg.seat === 'meeting-table') {
       // Conference chairs around meeting table
       art.fillStyle(0x334155, 1);
       art.fillRoundedRect(cfg.x - 94, cfg.y - 20, 18, 34, 4);
@@ -742,7 +741,7 @@ export class OfficeScene extends Phaser.Scene {
 
       // Dynamic review folder stack drawn on top of meeting table
       meetingFolders = this.add.graphics().setDepth(deskDepth + 1);
-    } else if (cfg.deskId === 'boss-office') {
+    } else if (cfg.seat === 'boss-office') {
       // Executive mahogany desk
       art.fillStyle(0x0f172a, 0.4);
       art.fillRect(cfg.x - 84, cfg.y + 10, 168, 52);
@@ -776,7 +775,7 @@ export class OfficeScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setDepth(3);
     } else {
-      // Builder / Astra wooden desk
+      // Builder / reviewer wooden desk
       art.fillStyle(0x0f172a, 0.4);
       art.fillRect(cfg.x - 80, cfg.y + 10, 160, 44);
       art.fillStyle(0x713f12, 1);
@@ -803,8 +802,8 @@ export class OfficeScene extends Phaser.Scene {
       .rectangle(cfg.nameX, cfg.nameY, 126, 22, 0x0f172a, 0.92)
       .setStrokeStyle(1.5, 0x475569)
       .setDepth(34);
-    this.add
-      .text(cfg.nameX, cfg.nameY, cfg.label, {
+    const nameText = this.add
+      .text(cfg.nameX, cfg.nameY, '', {
         fontFamily: 'system-ui, -apple-system, Segoe UI, sans-serif',
         fontSize: '12px',
         fontStyle: 'bold',
@@ -866,9 +865,11 @@ export class OfficeScene extends Phaser.Scene {
       .setDepth(44)
       .setInteractive({ useHandCursor: true });
     hitZone.on('pointerdown', () => {
-      this.selectedDeskId = cfg.deskId;
+      const desk = this.seated[cfg.seat];
+      if (!desk) return;
+      this.selectedDeskId = desk.deskId;
       this.updateSelectionFrames();
-      this.onSelectDesk(cfg.deskId);
+      this.onSelectDesk(desk.deskId);
     });
 
     return {
@@ -880,6 +881,7 @@ export class OfficeScene extends Phaser.Scene {
       lampText,
       screenGlow,
       quietText,
+      nameText,
       bossBoardText,
       meetingFolders,
     };
@@ -965,18 +967,15 @@ export class OfficeScene extends Phaser.Scene {
       bgFill = 0x1e293b;
       borderCol = 0x64748b;
       textHex = '#cbd5e1';
-    } else if (deskView.nextPerson === 'Yuvaraj') {
+    } else if (deskView.nextRole === 'boss') {
       bgFill = 0x422006;
       borderCol = 0xfbbf24;
       textHex = '#fef3c7';
-    } else if (deskView.nextPerson === 'Astra') {
+    } else if (deskView.nextRole === 'reviewer') {
       bgFill = 0x500724;
       borderCol = 0xf472b6;
       textHex = '#fce7f3';
-    } else if (
-      deskView.nextPerson === 'Builder' ||
-      deskView.nextPerson === 'Second builder'
-    ) {
+    } else if (deskView.nextRole === 'builder') {
       bgFill = 0x0c2d48;
       borderCol = 0x38bdf8;
       textHex = '#e0f2fe';
@@ -1009,9 +1008,20 @@ export class OfficeScene extends Phaser.Scene {
       this.staleRibbonText.setVisible(false);
     }
 
-    for (const [deskId, visual] of this.stations) {
-      const deskView = view.desksById[deskId];
-      if (!deskView) continue;
+    for (const [seat, visual] of this.stations) {
+      const deskView = this.seated[seat];
+      visual.nameText.setText(deskView?.label ?? 'Free desk').setScale(1);
+      // Long names shrink to fit the nameplate
+      visual.nameText.setScale(Math.min(1, 118 / visual.nameText.width));
+      if (!deskView) {
+        visual.bubbleBg.setVisible(false);
+        visual.bubbleText.setVisible(false);
+        visual.lampGraphics?.clear();
+        visual.lampText?.setVisible(false);
+        visual.quietText.setVisible(false);
+        visual.screenGlow?.setAlpha(0.2);
+        continue;
+      }
 
       // Update short status bubble above desk
       this.drawStatusBubble(
@@ -1059,7 +1069,7 @@ export class OfficeScene extends Phaser.Scene {
       if (visual.screenGlow) {
         if (deskView.stale || !deskView.enabled) {
           visual.screenGlow.setAlpha(0.2);
-        } else if (!deskView.task && deskId !== 'boss-office') {
+        } else if (!deskView.task && seat !== 'boss-office') {
           visual.screenGlow.setAlpha(0.35);
         } else {
           visual.screenGlow.setAlpha(0.8);
@@ -1097,9 +1107,13 @@ export class OfficeScene extends Phaser.Scene {
     }
 
     // Update character movement targets & typing state
-    for (const [deskId, char] of this.characters) {
-      const deskView = view.desksById[deskId];
-      if (!deskView) continue;
+    for (const [seat, char] of this.characters) {
+      const deskView = this.seated[seat];
+      char.container.setVisible(deskView !== undefined);
+      if (!deskView) {
+        char.isTyping = false;
+        continue;
+      }
 
       // Dim character when desk is Not enabled
       char.container.setAlpha(deskView.enabled ? 1 : 0.35);
@@ -1129,10 +1143,10 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   private updateSelectionFrames(): void {
-    for (const [deskId, visual] of this.stations) {
+    for (const [seat, visual] of this.stations) {
       const g = visual.selectionFrame;
       g.clear();
-      if (deskId === this.selectedDeskId) {
+      if (this.seated[seat]?.deskId === this.selectedDeskId) {
         const { x, y, hitWidth, hitHeight } = visual.config;
         const left = x - hitWidth / 2;
         const top = y - hitHeight / 2;

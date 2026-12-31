@@ -21,7 +21,7 @@
       "id": "second-builder",
       "label": "Second builder",
       "occupant": "Antigravity",
-      "role": "second-builder",
+      "role": "builder",
       "enabled": false
     },
     {

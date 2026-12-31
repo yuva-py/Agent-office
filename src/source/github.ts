@@ -3,13 +3,21 @@ import type {
   CheckRun,
   CheckStatus,
   CommitInfo,
-  Desk,
   OfficeState,
   PullRequestInfo,
   Task,
   TaskBlocker,
+  TeamMember,
   Verdict,
 } from '../state/types';
+import {
+  desksFor,
+  findBuilder,
+  findDecider,
+  holderOf,
+  PILOT_TEAM,
+  teamIssue,
+} from '../state/team';
 import { formatUtcTime } from '../state/view';
 
 export interface GitHubConfig {
@@ -17,6 +25,8 @@ export interface GitHubConfig {
   repo: string;
   mailboxBranch: string;
   expectedChecks: string[];
+  /** Who works here. The pilot team when omitted. */
+  team?: readonly TeamMember[];
 }
 
 export interface RateLimit {
@@ -92,12 +102,6 @@ const STAGES: readonly BoardStage[] = [
   'merged',
   'cancelled',
 ];
-const BLOCKER_OWNERS: readonly TaskBlocker['owner'][] = [
-  'Yuvaraj',
-  'Astra',
-  'Builder',
-  'Second builder',
-];
 const VERDICTS: Record<Verdict['kind'], readonly Verdict['verdict'][]> = {
   plan: ['PLAN_OK', 'PLAN_CHANGES'],
   code: ['APPROVED', 'CHANGES'],
@@ -129,7 +133,11 @@ function isPrNumber(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) > 0;
 }
 
-function parseBoardRecord(raw: unknown): BoardRecord {
+function parseBoardRecord(
+  raw: unknown,
+  team: readonly TeamMember[] | undefined,
+): BoardRecord {
+  const members = team ?? PILOT_TEAM;
   if (!isObject(raw)) {
     throw new GitHubError('BOARD.md has a task record that is not an object.');
   }
@@ -157,9 +165,10 @@ function parseBoardRecord(raw: unknown): BoardRecord {
   if (isObject(raw.blocker)) {
     blocker = {
       owner: need(
-        oneOf(raw.blocker.owner, BLOCKER_OWNERS),
+        findDecider(members, raw.blocker.owner)?.id,
         'blocker.owner',
-        'Yuvaraj',
+        // Kept as written, so nobody else is named as the one who decides
+        text(raw.blocker.owner) ?? '',
       ),
       question: need(text(raw.blocker.question), 'blocker.question', ''),
       since: need(isoTime(raw.blocker.since), 'blocker.since', ''),
@@ -171,9 +180,10 @@ function parseBoardRecord(raw: unknown): BoardRecord {
     id,
     title: text(raw.title) ?? id,
     owner: need(
-      oneOf(raw.owner, ['builder', 'second-builder'] as const),
+      findBuilder(members, raw.owner)?.id,
       'owner',
-      'builder',
+      // A configured team never sees work move to someone else's desk
+      team ? (text(raw.owner) ?? '') : 'builder',
     ),
     stage: need(oneOf(raw.stage, STAGES), 'stage', 'todo'),
     branch,
@@ -193,7 +203,10 @@ function parseBoardRecord(raw: unknown): BoardRecord {
 }
 
 /** Each fenced ```json block in BOARD.md holds one task record or an array of them. */
-function parseBoard(markdown: string): BoardRecord[] {
+function parseBoard(
+  markdown: string,
+  team: readonly TeamMember[] | undefined,
+): BoardRecord[] {
   const blocks = [
     ...markdown
       .replaceAll('\r\n', '\n')
@@ -210,7 +223,7 @@ function parseBoard(markdown: string): BoardRecord[] {
       throw new GitHubError('BOARD.md has a JSON block that cannot be parsed.');
     }
   });
-  const parsed = records.map(parseBoardRecord);
+  const parsed = records.map((record) => parseBoardRecord(record, team));
   for (const { task } of parsed) {
     if (parsed.filter((other) => other.task.id === task.id).length > 1) {
       task.recordIssue ??= `${task.id} appears more than once on the board`;
@@ -223,6 +236,7 @@ function parseVerdict(
   body: string,
   taskId: string,
   sequence: number,
+  reviewerId: string,
 ): Verdict | string {
   let raw: unknown;
   try {
@@ -245,7 +259,7 @@ function parseVerdict(
     return 'does not name a full head SHA';
   }
   if (kind === 'code' && !isPrNumber(raw.pr)) return 'does not name a PR';
-  if (raw.reviewer !== 'astra') return 'was not reviewed by astra';
+  if (raw.reviewer !== reviewerId) return `was not reviewed by ${reviewerId}`;
   const at = isoTime(raw.at);
   if (!at) return 'has no valid time';
   return {
@@ -256,7 +270,7 @@ function parseVerdict(
     pr: isPrNumber(raw.pr) ? raw.pr : undefined,
     headSha,
     planRevision: text(raw.planRevision),
-    reviewer: 'astra',
+    reviewer: reviewerId,
     publishedBy: text(raw.publishedBy) ?? 'unknown',
     at,
     lesson: text(raw.lesson),
@@ -315,44 +329,6 @@ function fingerprint({ sha, pr }: Head): string {
   return JSON.stringify([sha, pr?.state, pr?.draft, pr?.merged, pr?.baseBranch]);
 }
 
-const DESKS: readonly Desk[] = [
-  {
-    id: 'builder',
-    label: 'Builder',
-    occupant: 'Claude Code',
-    role: 'builder',
-    enabled: true,
-  },
-  {
-    id: 'second-builder',
-    label: 'Second builder',
-    occupant: 'Antigravity',
-    role: 'second-builder',
-    enabled: false,
-  },
-  {
-    id: 'astra',
-    label: 'Astra',
-    occupant: 'Reviewer',
-    role: 'reviewer',
-    enabled: true,
-  },
-  {
-    id: 'meeting-table',
-    label: 'Meeting table',
-    occupant: 'Review queue',
-    role: 'meeting-table',
-    enabled: true,
-  },
-  {
-    id: 'boss-office',
-    label: "Boss's office",
-    occupant: 'Yuvaraj',
-    role: 'boss-office',
-    enabled: true,
-  },
-];
-
 function toOfficeState(base: OfficeState, snapshot: Snapshot): OfficeState {
   const { mailbox, heads, evidence, verifiedAt } = snapshot;
   const tasks = mailbox.records.map(({ task, prNumber }, i): Task => {
@@ -387,7 +363,7 @@ function toOfficeState(base: OfficeState, snapshot: Snapshot): OfficeState {
       lastVerifiedAt: verifiedAt,
       snapshotAt: verifiedAt,
     },
-    desks: DESKS.map((desk) => ({
+    desks: desksFor(base.team).map((desk) => ({
       ...desk,
       enabled: desk.enabled || tasks.some((task) => task.owner === desk.id),
     })),
@@ -400,7 +376,10 @@ export function unreadState(
   repo: string | null,
   snapshotAt: string,
   error: string,
+  team?: readonly TeamMember[],
 ): OfficeState {
+  // A team that cannot be used seats nobody
+  const usable = team && teamIssue(team) ? [] : team;
   return {
     id: 'live',
     label: repo ? `Live: ${repo}` : 'Live',
@@ -408,7 +387,8 @@ export function unreadState(
     repo: repo ?? '',
     repoUrl: repo ? `https://github.com/${repo}` : 'https://github.com',
     refresh: { status: 'failed', lastVerifiedAt: null, snapshotAt, error },
-    desks: [...DESKS],
+    team: usable,
+    desks: [...desksFor(usable)],
     tasks: [],
   };
 }
@@ -422,6 +402,12 @@ export function createGitHubSource(
   const now = deps.now ?? (() => new Date());
   const slug = `${config.owner}/${config.repo}`;
   const repoUrl = `https://github.com/${slug}`;
+  const { team } = config;
+  const badTeam = team ? teamIssue(team) : null;
+  const reviewerId = holderOf(
+    badTeam || !team ? PILOT_TEAM : team,
+    'reviewer',
+  ).id;
 
   let rateLimit: RateLimit | null = null;
   let blockedUntil = 0;
@@ -432,7 +418,7 @@ export function createGitHubSource(
   const openReads = new Set<Promise<unknown>>();
   let denial: GitHubError | null = null;
 
-  let state = unreadState(slug, now().toISOString(), 'Not refreshed yet.');
+  let state = unreadState(slug, now().toISOString(), 'Not refreshed yet.', team);
   const { description } = state;
 
   const rateLimitError = () =>
@@ -575,11 +561,11 @@ export function createGitHubSource(
     if (board === null) {
       throw new GitHubError(`BOARD.md was not found on ${config.mailboxBranch}.`);
     }
-    const records = parseBoard(board);
+    const records = parseBoard(board, team);
 
     await Promise.all(
       records.map(async ({ task }) => {
-        const prefix = `reviews/astra/${task.id}/`;
+        const prefix = `reviews/${reviewerId}/${task.id}/`;
         const reviews = files.filter((entry) => entry.path.startsWith(prefix));
         const results = await Promise.all(
           reviews.map(async ({ path }) => {
@@ -589,6 +575,7 @@ export function createGitHubSource(
                   (await readFile(path)) ?? '',
                   task.id,
                   Number(sequence[1]),
+                  reviewerId,
                 )
               : 'is not named <n>.json';
             return { path, verdict };
@@ -699,6 +686,7 @@ export function createGitHubSource(
   async function runRefresh(): Promise<OfficeState> {
     denial = null;
     try {
+      if (badTeam) throw new GitHubError(`The team cannot be used: ${badTeam}.`);
       const snapshot = await readStableSnapshot();
       state = toOfficeState(state, snapshot);
     } catch (firstError) {

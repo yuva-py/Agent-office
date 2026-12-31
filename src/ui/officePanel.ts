@@ -259,10 +259,10 @@ export function renderDetailPanel(
 
     const waitSection = el('div', 'detail-section');
     waitSection.append(
-      el('h3', undefined, `Waiting for Astra (${view.waitingForAstra.length})`),
+      el('h3', undefined, `Waiting for ${view.reviewerName} (${view.waitingForAstra.length})`),
       renderQueueList(
         view.waitingForAstra,
-        'No tasks waiting for Astra.',
+        `No tasks waiting for ${view.reviewerName}.`,
         view.queueUnavailable,
         onSelectDesk,
       ),
@@ -271,7 +271,7 @@ export function renderDetailPanel(
     return;
   }
 
-  // Task details for Builder, Second builder, and Astra
+  // Task details for builders and the reviewer
   const task = desk.task;
   if (!task) {
     container.append(refreshDl);
@@ -316,8 +316,8 @@ export function renderDetailPanel(
 
   addFact('Approval', desk.approval.label);
 
-  if (task.blocker) {
-    addFact('Blocker', `${task.blocker.owner}: ${task.blocker.question}`);
+  if (desk.blockerLabel) {
+    addFact('Blocker', desk.blockerLabel);
   }
 
   container.append(refreshDl);
@@ -415,9 +415,9 @@ export function renderTextView(
       empty: 'No decisions waiting.',
     },
     {
-      title: 'Waiting for Astra (Meeting table)',
+      title: `Waiting for ${view.reviewerName} (Meeting table)`,
       items: view.waitingForAstra,
-      empty: 'No tasks waiting for Astra.',
+      empty: `No tasks waiting for ${view.reviewerName}.`,
     },
   ];
 
