@@ -1,0 +1,14 @@
+{
+  "task": "T-008",
+  "sequence": 3,
+  "kind": "code",
+  "verdict": "APPROVED",
+  "pr": 6,
+  "headSha": "5b45d0904b7e61afd8bae79e8f44047727f19138",
+  "planRevision": "p1",
+  "reviewer": "astra",
+  "publishedBy": "yuvaraj",
+  "at": "2026-12-31T08:42:18Z",
+  "lesson": "Use stable IDs for identity, current names for display, and keep unknown identities unresolved rather than guessing who owns the work.",
+  "note": "The previous blocker is resolved. I independently verified that renamed owners display correctly and unknown owners remain unresolved without assigning decisions to the boss. All 287 tests pass, acceptance tests are unchanged, and the build succeeds."
+}
