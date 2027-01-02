@@ -441,3 +441,188 @@ describe('GitHub source — a cancelled refresh', () => {
     expect(source.current()).toMatchObject({ tasks: [], refresh: { status: 'failed' } });
   });
 });
+
+describe('GitHub source — the target branch', () => {
+  const MAIN = '/git/ref/heads/main';
+  const TARGET = '062dfd1de9fdfa9a2efc5e0d3b9b43e2416b240a';
+  const NEXT = '062dfd1' + 'e'.repeat(33);
+  const at = (sha: string): Recorded => ({ body: { object: { sha } } });
+  const pull = (change: object): Recorded => ({
+    body: { ...((base as Responses)['/pulls/18'] as { body: object }).body, ...change },
+  });
+  const verdict = (from: string, to: string) => editBody(VERDICT_PATH, from, to);
+
+  it('is read fresh at the start and the end of every refresh', async () => {
+    const { source, calls, play } = setup();
+    const mainReads = () => calls.filter(({ path }) => path === MAIN).length;
+    const first = await source.refresh();
+    expect(first.tasks[0]!.pr!.targetSha).toBe(TARGET);
+    expect(mainReads()).toBe(2);
+
+    play({ [MAIN]: at(NEXT) }, '2026-12-29T10:50:00Z');
+    const second = deriveOfficeView(await source.refresh());
+    expect(mainReads()).toBe(2);
+    expect(second.readyToInspect).toEqual([]);
+    expect(second.desksById['builder']!.approval.status).toBe('superseded-by-target');
+  });
+
+  it.each([502, 429, 401])('leaves nothing ready when its read answers %s, and recovers', async (status) => {
+    const { source, play } = setup();
+    await source.refresh();
+    play({ [MAIN]: [at(TARGET), { status, body: {} }] }, '2026-12-29T10:50:00Z');
+    const failed = deriveOfficeView(await source.refresh());
+    expect(failed).toMatchObject({ stale: true, readyToInspect: [], lastVerifiedUtc: '10:42 UTC' });
+
+    play({}, '2026-12-29T11:30:00Z');
+    expect(deriveOfficeView(await source.refresh()).readyToInspect).toHaveLength(1);
+  });
+
+  it('is read once for all PRs that share it, and each PR is judged by its own', async () => {
+    const second = '{ "id": "T-9", "title": "Other", "owner": "second-builder", "stage": "review", ' +
+      '"branch": "task/T-9", "pr": 19, "doneWhen": "Done", "planRevision": "p1" }';
+    const third = second.replaceAll('T-9', 'T-10').replace('19', '20');
+    const { source, calls } = setup({
+      ...editBody(BOARD_PATH, '# Board', `# Board\n\n\`\`\`json\n[${second}, ${third}]\n\`\`\`\n`),
+      '/pulls/19': pull({ number: 19, head: { ref: 'task/T-9', sha: HEAD_A } }),
+      '/pulls/20': pull({ number: 20, head: { ref: 'task/T-10', sha: HEAD_A }, base: { ref: 'release/1', sha: TARGET } }),
+      '/git/ref/heads/release/1': at(NEXT),
+    });
+    const { tasks } = await source.refresh();
+    expect(Object.fromEntries(tasks.map(({ id, pr }) => [id, pr!.targetSha]))).toEqual({
+      'T-004': TARGET, 'T-9': TARGET, 'T-10': NEXT,
+    });
+    expect(calls.filter(({ path }) => path === MAIN)).toHaveLength(2);
+    expect(calls.filter(({ path }) => path === '/git/ref/heads/release/1')).toHaveLength(2);
+  });
+
+  it.each([{ merged: true, state: 'closed' }, { state: 'closed' }])('is not read for a finished PR: %o', async (change) => {
+    const { source, calls } = setup({ '/pulls/18': pull(change) });
+    expect((await source.refresh()).refresh.status).toBe('ok');
+    expect(calls.map(({ path }) => path)).not.toContain(MAIN);
+  });
+
+  it('ends a failed refresh only after the last target answered, and lost access wins', async () => {
+    const { source, calls, play } = setup();
+    await source.refresh();
+    const REF = '/git/ref/heads/office/mailbox';
+    const ref = (base as Responses)[REF] as Recorded;
+    let open = () => {};
+    const after = new Promise<void>((done) => (open = done));
+    play(
+      {
+        [REF]: [ref, { status: 502, body: {} }],
+        '/pulls/18': [pull({}), { ...pull({}), after }],
+        [MAIN]: [at(TARGET), { status: 403, body: {} }],
+      },
+      '2026-12-29T10:50:00Z',
+    );
+    const answer = source.refresh();
+    await vi.waitFor(() => expect(calls.filter(({ path }) => path === '/pulls/18')).toHaveLength(2));
+    open();
+    expect((await answer).tasks).toEqual([]);
+    const asked = calls.length;
+    await new Promise((done) => setTimeout(done, 20));
+    expect(calls).toHaveLength(asked);
+  });
+
+  it('starts over when the PR gets another target in between', async () => {
+    const { source } = setup({
+      '/pulls/18': [pull({}), pull({ base: { ref: 'dev', sha: TARGET } })],
+      '/git/ref/heads/dev': at(NEXT),
+    });
+    expect((await source.refresh()).tasks[0]!.pr).toMatchObject({ baseBranch: 'dev', targetSha: NEXT });
+  });
+
+  it('accepts an older verdict without a target, and never fills it in', async () => {
+    for (const older of ['', '"baseSha": null, ']) {
+      const { source } = setup(verdict(`"baseSha": "${TARGET}", `, older));
+      const state = await source.refresh();
+      expect(state.tasks[0]!.recordIssue).toBeUndefined();
+      expect(state.tasks[0]!.verdicts.at(-1)!.baseSha).toBeUndefined();
+      expect(deriveOfficeView(state).desksById['builder']!.approval.status).toBe('target-unknown');
+    }
+  });
+
+  it.each(['"062dfd1"', '7', '""', '"main"'])('flags a verdict whose target is %s', async (value) => {
+    const { view } = setup(verdict(`"baseSha": "${TARGET}"`, `"baseSha": ${value}`));
+    const office = await view();
+    expect(office.flaggedTasks[0]?.reason).toContain('does not name its target with a full SHA');
+    expect(office.readyToInspect).toEqual([]);
+  });
+});
+
+describe('GitHub source — verdict numbers', () => {
+  const TREE = Object.keys(base).find((path) => path.startsWith('/git/trees/'))!;
+  const APPROVED = { kind: 'code', verdict: 'APPROVED', pr: 18, headSha: HEAD_A,
+    baseSha: '062dfd1de9fdfa9a2efc5e0d3b9b43e2416b240a', planRevision: 'p1' };
+  const PLAN_OK = { kind: 'plan', verdict: 'PLAN_OK', planRevision: 'p1' };
+  type Files = [name: string, verdict: object][];
+
+  /** T-004 and T-9, both approved on PR #18's commit, each with its own files in this order. */
+  async function read(files: Files, other: Files = [['1', PLAN_OK], ['2', { ...APPROVED, pr: 19 }]]) {
+    const second = '{ "id": "T-9", "title": "Other", "owner": "second-builder", "stage": "review", ' +
+      '"branch": "task/T-9", "pr": 19, "doneWhen": "Done", "planRevision": "p1" }';
+    const responses: Responses = {
+      ...editBody(BOARD_PATH, '# Board', `# Board\n\n\`\`\`json\n${second}\n\`\`\`\n`),
+      '/pulls/19': {
+        body: {
+          ...((base as Responses)['/pulls/18'] as { body: object }).body,
+          number: 19, head: { ref: 'task/T-9', sha: HEAD_A },
+        },
+      },
+    };
+    const tree = [{ path: 'BOARD.md', type: 'blob', sha: BOARD_PATH.split('/').at(-1) }];
+    for (const [task, list] of [['T-004', files], ['T-9', other]] as const) {
+      for (const [name, verdict] of list) {
+        const sha = String(tree.length).padStart(40, 'd');
+        tree.push({ path: `reviews/astra/${task}/${name}.json`, type: 'blob', sha });
+        responses[`/git/blobs/${sha}`] = {
+          body: JSON.stringify({
+            task, sequence: Number(name), reviewer: 'astra', publishedBy: 'yuvaraj',
+            at: '2026-12-29T10:07:00Z', ...verdict,
+          }),
+        };
+      }
+    }
+    responses[TREE] = { body: { truncated: false, tree } };
+    const office = await setup(responses).view();
+    return {
+      ready: office.readyToInspect.map(({ taskId }) => taskId).sort(),
+      flagged: office.flaggedTasks,
+    };
+  }
+
+  const LATER = '2026-12-29T12:00:00Z';
+  const conflicts: [string, Files][] = [
+    ['two plan verdicts', [['001', { ...PLAN_OK, verdict: 'PLAN_CHANGES' }], ['1', PLAN_OK], ['2', APPROVED]]],
+    ['two code verdicts', [['1', PLAN_OK], ['002', { ...APPROVED, verdict: 'CHANGES' }], ['2', APPROVED]]],
+    ['a plan and a code verdict', [['1', PLAN_OK], ['02', { ...PLAN_OK, verdict: 'PLAN_CHANGES' }], ['2', APPROVED]]],
+    ['an approval with a later time', [['1', PLAN_OK], ['02', { ...APPROVED, verdict: 'CHANGES' }], ['2', { ...APPROVED, at: LATER }]]],
+    ['two verdicts that agree', [['1', PLAN_OK], ['02', APPROVED], ['2', APPROVED]]],
+    ['an older number, settled since', [['01', { ...PLAN_OK, verdict: 'PLAN_CHANGES' }], ['1', PLAN_OK], ['2', PLAN_OK], ['3', APPROVED]]],
+    ['three spellings', [['1', PLAN_OK], ['0002', APPROVED], ['02', { ...APPROVED, verdict: 'CHANGES' }], ['2', APPROVED]]],
+  ];
+
+  it.each(conflicts)('flags only the task where one number has %s, in any order', async (_, files) => {
+    for (const order of [files, [...files].reverse()]) {
+      const { ready, flagged } = await read(order);
+      expect(ready).toEqual(['T-9']);
+      expect(flagged).toEqual([
+        { taskId: 'T-004', reason: expect.stringMatching(/^reviews\/astra\/T-004\/.+ share the verdict number [12]$/) },
+      ]);
+    }
+  });
+
+  it('names every file with the number', async () => {
+    const { flagged } = await read(conflicts.at(-1)![1]);
+    expect(flagged[0]!.reason).toBe('reviews/astra/T-004/ has 0002.json, 02.json, 2.json, which share the verdict number 2');
+  });
+
+  it('accepts one file per number, padded or not, and the same numbers in another task', async () => {
+    const mixed: Files = [['001', PLAN_OK], ['2', { ...APPROVED, verdict: 'CHANGES' }], ['03', APPROVED]];
+    expect(await read(mixed)).toEqual({ ready: ['T-004', 'T-9'], flagged: [] });
+    // As text, 10 comes before 9
+    const ten: Files = [['1', PLAN_OK], ['10', APPROVED], ['9', { ...APPROVED, verdict: 'CHANGES' }]];
+    expect(await read(ten)).toEqual({ ready: ['T-004', 'T-9'], flagged: [] });
+  });
+});

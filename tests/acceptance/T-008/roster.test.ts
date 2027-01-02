@@ -17,8 +17,13 @@ const team = [
 
 const pr = base['/pulls/18'].body;
 const at = '2026-12-29T10:07:00Z';
-const approval: Verdict = {
-  task: 'T-008', sequence: 1, kind: 'code', verdict: 'APPROVED',
+const acceptedPlan: Verdict = {
+  task: 'T-008', sequence: 1, kind: 'plan', verdict: 'PLAN_OK',
+  planRevision: 'p1', reviewer: 'qa-7', publishedBy: 'lead', at,
+};
+const approval: Verdict & { baseSha: string } = {
+  baseSha: pr.base.sha, planRevision: 'p1',
+  task: 'T-008', sequence: 2, kind: 'code', verdict: 'APPROVED',
   pr: pr.number, headSha: pr.head.sha, reviewer: 'qa-7', publishedBy: 'lead', at,
 };
 
@@ -56,6 +61,7 @@ async function office({
   }));
   const recorded: Record<string, { body: unknown }> = {
     ...base,
+    ['/git/ref/heads/' + pr.base.ref]: { body: { object: { sha: pr.base.sha } } },
     [`/git/ref/heads/${task.branch}`]: { body: { object: { sha: pr.head.sha } } },
   };
   const live = createLive(config, {
@@ -104,7 +110,7 @@ describe('T-008 — configured identities', () => {
 
   it('keeps the approval and updates its credit when the reviewer is renamed', async () => {
     for (const name of ['Rin', 'Ren']) {
-      const view = await office({ reviews: [approval], rename: { 'qa-7': name } });
+      const view = await office({ reviews: [acceptedPlan, approval], rename: { 'qa-7': name } });
       const desk = view.desksById.builder;
       expect(desk.approval.status).toBe('approved-current');
       expect(desk.approval.latestApproved?.reviewer).toBe('qa-7');
@@ -114,7 +120,7 @@ describe('T-008 — configured identities', () => {
   });
 
   it('does not count a former reviewer’s approval even on the exact head', async () => {
-    const view = await office({ reviews: [{ ...approval, reviewer: 'astra' }] });
+    const view = await office({ reviews: [acceptedPlan, { ...approval, reviewer: 'astra' }] });
     expect(view.readyToInspect).toEqual([]);
     expect(view.desksById.builder.nextPerson).toBe('Rin');
   });
@@ -130,8 +136,8 @@ describe('T-008 — configured identities', () => {
   });
 
   it('returns later CHANGES to the renamed owner and names the reviewer', async () => {
-    const changes: Verdict = { ...approval, sequence: 2, verdict: 'CHANGES' };
-    const view = await office({ reviews: [approval, changes], rename: { builder: 'Sunny' } });
+    const changes: Verdict = { ...approval, sequence: 3, verdict: 'CHANGES' };
+    const view = await office({ reviews: [acceptedPlan, approval, changes], rename: { builder: 'Sunny' } });
     const desk = view.desksById.builder;
     expect(desk.approval.status).toBe('overridden-by-changes');
     expect(desk.nextPerson).toBe('Sunny');
@@ -140,7 +146,7 @@ describe('T-008 — configured identities', () => {
   });
 
   it('sends a new push back to the configured reviewer', async () => {
-    const view = await office({ reviews: [{ ...approval, headSha: 'a'.repeat(40) }] });
+    const view = await office({ reviews: [acceptedPlan, { ...approval, headSha: 'a'.repeat(40) }] });
     expect(view.desksById.builder.approval.status).toBe('superseded-by-push');
     expect(deskFor(view, 'qa-7')).toMatchObject({
       activity: 'walking-to-review', nextPerson: 'Rin',

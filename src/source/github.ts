@@ -104,6 +104,8 @@ const STAGES: readonly BoardStage[] = [
   'merged',
   'cancelled',
 ];
+/** The number of a verdict file. Leading zeros are allowed. */
+const VERDICT_FILE = /^(\d+)\.json$/;
 const VERDICTS: Record<Verdict['kind'], readonly Verdict['verdict'][]> = {
   plan: ['PLAN_OK', 'PLAN_CHANGES'],
   code: ['APPROVED', 'CHANGES'],
@@ -262,6 +264,10 @@ function parseVerdict(
   if (kind === 'code' && !(headSha && FULL_SHA.test(headSha))) {
     return 'does not name a full head SHA';
   }
+  const baseSha = kind === 'code' ? (raw.baseSha ?? undefined) : undefined;
+  if (baseSha !== undefined && !(typeof baseSha === 'string' && FULL_SHA.test(baseSha))) {
+    return 'does not name its target with a full SHA';
+  }
   if (kind === 'code' && !isPrNumber(raw.pr)) return 'does not name a PR';
   if (raw.reviewer !== reviewerId) return `was not reviewed by ${reviewerId}`;
   const at = isoTime(raw.at);
@@ -273,6 +279,7 @@ function parseVerdict(
     verdict,
     pr: isPrNumber(raw.pr) ? raw.pr : undefined,
     headSha,
+    baseSha,
     planRevision: text(raw.planRevision),
     reviewer: reviewerId,
     publishedBy: text(raw.publishedBy) ?? 'unknown',
@@ -280,6 +287,22 @@ function parseVerdict(
     lesson: text(raw.lesson),
     note: text(raw.note),
   };
+}
+
+/**
+ * Why the order of a task's verdicts is unclear, or null. 1.json and 001.json are both
+ * number 1, and neither their times nor their places say which one counts.
+ */
+function numberingIssue(folder: string, names: string[]): string | null {
+  const byNumber = new Map<number, string[]>();
+  for (const name of names) {
+    const number = Number.parseInt(name, 10);
+    byNumber.set(number, [...(byNumber.get(number) ?? []), name]);
+  }
+  const shared = [...byNumber].find(([, same]) => same.length > 1);
+  return shared
+    ? `${folder} has ${shared[1].sort().join(', ')}, which share the verdict number ${shared[0]}`
+    : null;
 }
 
 function checkStatus(run: Json): CheckStatus {
@@ -331,7 +354,14 @@ function toChecks(runs: Json[], expected: string[]): CheckRun[] {
 
 /** Everything about a head that must stay put; mergeability is computed lazily by GitHub. */
 function fingerprint({ sha, pr }: Head): string {
-  return JSON.stringify([sha, pr?.state, pr?.draft, pr?.merged, pr?.baseBranch]);
+  return JSON.stringify([
+    sha,
+    pr?.state,
+    pr?.draft,
+    pr?.merged,
+    pr?.baseBranch,
+    pr?.targetSha,
+  ]);
 }
 
 function toOfficeState(base: OfficeState, snapshot: Snapshot): OfficeState {
@@ -602,7 +632,7 @@ export function createGitHubSource(
         const reviews = files.filter((entry) => entry.path.startsWith(prefix));
         const results = await Promise.all(
           reviews.map(async ({ path }) => {
-            const sequence = /^(\d+)\.json$/.exec(path.slice(prefix.length));
+            const sequence = VERDICT_FILE.exec(path.slice(prefix.length));
             const verdict = sequence
               ? parseVerdict(
                   (await readFile(path)) ?? '',
@@ -622,6 +652,9 @@ export function createGitHubSource(
             task.verdicts.push(verdict);
           }
         }
+        const names = reviews.map(({ path }) => path.slice(prefix.length));
+        task.recordIssue ??=
+          numberingIssue(prefix, names.filter((name) => VERDICT_FILE.test(name))) ?? undefined;
         task.verdicts.sort((a, b) => a.sequence - b.sequence);
       }),
     );
@@ -652,6 +685,21 @@ export function createGitHubSource(
         mergedAt: isoTime(pr.merged_at),
       },
     };
+  }
+
+  /** All heads, and for every open PR the tip of the branch it targets. */
+  async function readHeads(run: Run, records: BoardRecord[]): Promise<Head[]> {
+    const heads = await Promise.all(records.map((record) => readHead(run, record)));
+    const open = heads.flatMap(({ pr }) => (pr?.state === 'open' ? [pr] : []));
+    const targets = new Map(
+      await Promise.all(
+        [...new Set(open.map(({ baseBranch }) => baseBranch))].map(
+          async (branch) => [branch, await readBranchSha(run, branch)] as const,
+        ),
+      ),
+    );
+    for (const pr of open) pr.targetSha = targets.get(pr.baseBranch);
+    return heads;
   }
 
   async function readEvidence(run: Run, { sha }: Head): Promise<HeadEvidence> {
@@ -686,15 +734,13 @@ export function createGitHubSource(
 
   async function readSnapshot(run: Run): Promise<Snapshot> {
     const mailbox = await readMailbox(run);
-    const readHeads = () =>
-      Promise.all(mailbox.records.map((record) => readHead(run, record)));
-    const before = await readHeads();
+    const before = await readHeads(run, mailbox.records);
     const evidence = await Promise.all(before.map((head) => readEvidence(run, head)));
 
-    const [mailboxSha, after] = await Promise.all([
-      readMailboxSha(run),
-      readHeads(),
-    ]);
+    const closingLook = [readMailboxSha(run), readHeads(run, mailbox.records)] as const;
+    // Heads start more reads on their way, so a failure next to them has to wait
+    await Promise.allSettled(closingLook);
+    const [mailboxSha, after] = await Promise.all(closingLook);
     if (
       mailboxSha !== mailbox.sha ||
       after.some((head, i) => fingerprint(head) !== fingerprint(before[i]!))

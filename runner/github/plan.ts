@@ -1,4 +1,5 @@
 import type { PrivateRepository } from '../git/repository';
+import { findPlanApproval } from '../../src/state/readiness';
 import type { Verdict } from '../../src/state/types';
 
 export interface ApprovedPlan {
@@ -17,15 +18,10 @@ export async function findApprovedPlan(
   mailboxSha: string,
   task: { id: string; planRevision?: string; verdicts: readonly Verdict[] },
 ): Promise<ApprovedPlan | { issue: string }> {
-  const latest = task.verdicts.filter(({ kind }) => kind === 'plan').at(-1);
-  if (latest?.verdict !== 'PLAN_OK') {
-    return { issue: latest ? 'The latest plan verdict asks for changes' : 'The plan has no PLAN_OK' };
-  }
-  const revision = latest.planRevision;
-  if (!revision || revision !== task.planRevision) {
-    return { issue: `The PLAN_OK is for ${revision ?? 'no revision'}, the board names ${task.planRevision ?? 'none'}` };
-  }
-  const verdictPath = `reviews/${latest.reviewer}/${task.id}/${latest.sequence}.json`;
+  const approval = findPlanApproval(task);
+  if ('issue' in approval) return approval;
+  const { revision, verdict } = approval;
+  const verdictPath = `reviews/${verdict.reviewer}/${task.id}/${verdict.sequence}.json`;
   const planPath = `plans/${task.id}.md`;
   const commits = await repo.commitsTouching(mailboxSha, verdictPath);
   if (commits.length !== 1) {

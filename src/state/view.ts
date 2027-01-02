@@ -9,6 +9,13 @@ import type {
   TeamMember,
   Verdict,
 } from './types';
+import {
+  findPlanApproval,
+  isOnHold,
+  isWorkingStage,
+  latestPlanVerdict,
+  shaMatches,
+} from './readiness';
 import { findBuilder, findDecider, holderOf, PILOT_TEAM } from './team';
 
 export type LampColor = 'green' | 'amber' | 'red' | 'grey';
@@ -35,6 +42,11 @@ export interface ApprovalSummary {
   status:
     | 'approved-current'
     | 'superseded-by-push'
+    /** The plan was revised or rejected, or the approval was for another revision. */
+    | 'superseded-by-plan'
+    | 'superseded-by-target'
+    /** Nothing says which target commit was reviewed, or there is no target branch. */
+    | 'target-unknown'
     | 'overridden-by-changes'
     | 'none';
   label: string;
@@ -119,12 +131,11 @@ export function shortSha(sha: string | null | undefined): string {
   return sha.slice(0, 7);
 }
 
-export function shaMatches(
-  a: string | null | undefined,
-  b: string | null | undefined,
-): boolean {
-  if (!a || !b) return false;
-  return a.toLowerCase() === b.toLowerCase();
+/** Two different commits, shortened only as far as they can still be told apart. */
+function shortPair(a: string, b: string): [string, string] {
+  let length = 7;
+  while (length < a.length && a.slice(0, length) === b.slice(0, length)) length++;
+  return [a.slice(0, length), b.slice(0, length)];
 }
 
 export function formatUtcTime(iso: string): string {
@@ -195,8 +206,11 @@ function validateTask(task: Task): string | null {
   if (!task.id || !task.branch || !task.doneWhen) {
     return 'Missing required board fields (id, branch, or doneWhen)';
   }
+  const finished =
+    task.stage === 'merged' || task.stage === 'cancelled' || task.pr?.merged;
   if (
-    task.stage === 'blocked' &&
+    !finished &&
+    isOnHold(task) &&
     (!task.blocker || !task.blocker.question || !task.blocker.owner)
   ) {
     return 'Blocked task is missing decision owner or question';
@@ -342,12 +356,68 @@ export function deriveApproval(
     };
   }
 
+  // A merged or closed PR keeps the approval it had. What moved since does not matter
+  const outdated =
+    task.pr?.merged || task.pr?.state === 'closed'
+      ? null
+      : outdatedBy(task, latestApproved);
+  if (outdated) {
+    return {
+      status: outdated.status,
+      label: `Approved ${shortSha(latestApproved.headSha)}, but ${outdated.reason}`,
+      latestApproved,
+      latestCodeVerdict,
+    };
+  }
+
+  const target =
+    task.pr && latestApproved.baseSha
+      ? ` for ${task.pr.baseBranch} at ${shortSha(latestApproved.baseSha)}`
+      : '';
   return {
     status: 'approved-current',
-    label: `Approved on ${shortSha(latestApproved.headSha)} by ${reviewerName}`,
+    label: `Approved on ${shortSha(latestApproved.headSha)}${target} by ${reviewerName}`,
     latestApproved,
     latestCodeVerdict,
   };
+}
+
+/** Why an approval of the current head no longer covers the plan or the target, or null. */
+function outdatedBy(
+  task: Task,
+  approved: Verdict,
+): { status: ApprovalSummary['status']; reason: string } | null {
+  const plan = findPlanApproval(task);
+  if ('issue' in plan) {
+    return { status: 'superseded-by-plan', reason: plan.issue.replace(/^The/, 'the') };
+  }
+  if (approved.planRevision !== plan.revision) {
+    return {
+      status: 'superseded-by-plan',
+      reason: approved.planRevision
+        ? `that covered plan ${approved.planRevision}, and the plan is now ${plan.revision}`
+        : 'the plan it covered is not recorded',
+    };
+  }
+  if (!task.pr) return null;
+  const { baseBranch, targetSha } = task.pr;
+  if (!targetSha) {
+    return { status: 'target-unknown', reason: `the target branch ${baseBranch} was not found` };
+  }
+  if (!approved.baseSha) {
+    return {
+      status: 'target-unknown',
+      reason: `the commit of ${baseBranch} it covered is not recorded`,
+    };
+  }
+  if (!shaMatches(approved.baseSha, targetSha)) {
+    const [reviewed, current] = shortPair(approved.baseSha, targetSha);
+    return {
+      status: 'superseded-by-target',
+      reason: `that covered ${reviewed} as the target, and ${baseBranch} is now at ${current}`,
+    };
+  }
+  return null;
 }
 
 interface EvaluatedTask {
@@ -382,7 +452,9 @@ function evaluateTask(
   const reviewer = holderOf(team, 'reviewer');
   const boss = holderOf(team, 'boss');
   const owner = findBuilder(team, task.owner);
-  const decider = findDecider(team, task.blocker?.owner);
+  // A hold that names nobody on the team still needs somebody to end it
+  const knownDecider = findDecider(team, task.blocker?.owner);
+  const decider = knownDecider ?? boss;
   const approval = deriveApproval(task, reviewer.name);
   const validationIssue = validateTask(task);
   const currentSha = task.pr?.headSha ?? task.latestCommit?.sha ?? null;
@@ -522,10 +594,13 @@ function evaluateTask(
     };
   }
 
-  // 3. Blocked on a decision
-  if (task.stage === 'blocked' && task.blocker && decider) {
+  // 3. On hold for a decision, whatever the stage says
+  if (task.blocker) {
     const wait = formatDuration(task.blocker.since, snapshotAt);
-    const actorAction = `${task.blocker.question} Waiting ${wait}.`;
+    const unresolved = knownDecider
+      ? ''
+      : ` ${task.blocker.owner} should decide, but is not on the team.`;
+    const actorAction = `${task.blocker.question}${unresolved} Waiting ${wait}.`;
     const ownerActs = decider.id === owner.id;
     const ownerDeskAction = ownerActs
       ? actorAction
@@ -687,8 +762,148 @@ function evaluateTask(
     };
   }
 
+  const unchanged = {
+    task,
+    lampColor,
+    lampLabel,
+    quietClock,
+    quietHours,
+    approval,
+    flaggedInvalid: false,
+    validationIssue: null,
+    readyToInspect: null,
+    decisionNeeded: null,
+    waitingForAstra: null,
+  };
+  const ownerMust = (action: string, bubble: string): EvaluatedTask => ({
+    ...unchanged,
+    actorAction: action,
+    actorBubble: bubble,
+    ownerDeskAction: action,
+    ownerDeskBubble: bubble,
+    next: owner,
+    ownerActivity: 'typing',
+  });
+  /** For the reviewer or the boss. The owner's desk says what it waits for. */
+  const otherMust = (
+    who: TeamMember,
+    action: string,
+    bubble: string,
+    awaited: string,
+  ): EvaluatedTask => {
+    const item: QueueItem = {
+      taskId: task.id,
+      title: task.title,
+      deskId: task.owner,
+      nextAction: action,
+      nextPerson: who.name,
+      since: task.reviewRequestedAt ?? task.latestCommit?.at ?? task.startedAt,
+      prNumber: task.pr?.number ?? null,
+    };
+    return {
+      ...unchanged,
+      actorAction: action,
+      actorBubble: bubble,
+      ownerDeskAction: `Waiting for ${who.name} to ${awaited}.`,
+      ownerDeskBubble: `Waiting on ${who.name}`,
+      next: who,
+      ownerActivity: 'idle',
+      decisionNeeded: who === boss ? item : null,
+      waitingForAstra: who === reviewer ? item : null,
+    };
+  };
+
+  // 6b. The approval does not cover the plan that counts now
+  if (approval.status === 'superseded-by-plan') {
+    const head = shortSha(currentSha);
+    const plan = findPlanApproval(task);
+    if ('issue' in plan) {
+      const latest = latestPlanVerdict(task.verdicts);
+      const judged = task.verdicts.some(
+        (v) => v.kind === 'plan' && v.planRevision === task.planRevision,
+      );
+      if (latest?.verdict === 'PLAN_CHANGES' && judged) {
+        return ownerMust(
+          `Revise plan for ${task.id} after ${reviewer.name} feedback.`,
+          `Revise ${task.id} plan`,
+        );
+      }
+      if (!task.planRevision || (latest?.verdict === 'PLAN_OK' && judged)) {
+        // Nobody can review what the board does not name
+        return otherMust(
+          boss,
+          `${plan.issue}. Correct the board for ${task.id}.`,
+          `Board: ${task.id}`,
+          `correct the plan revision of ${task.id} on the board`,
+        );
+      }
+      return otherMust(
+        reviewer,
+        `Review plan (${task.planRevision}) for ${task.id}.`,
+        `Plan ${task.id}`,
+        `review plan ${task.planRevision} for ${task.id}`,
+      );
+    }
+    // In any other stage the work on the new plan is still going on
+    if (task.stage === 'review') {
+      const before = approval.latestApproved?.planRevision;
+      return otherMust(
+        reviewer,
+        `${reviewer.name} approved ${head} for ${before ? `plan ${before}` : 'a plan that is not recorded'}. Review it for plan ${plan.revision}.`,
+        `Review ${head}`,
+        `review ${head} for plan ${plan.revision}`,
+      );
+    }
+  }
+
+  const approvesHead =
+    approval.status === 'approved-current' ||
+    approval.status === 'superseded-by-target' ||
+    approval.status === 'target-unknown';
+
+  // 6c. Approved, but the board says that nobody has started
+  if (approvesHead && task.stage === 'todo') {
+    return otherMust(
+      boss,
+      `${task.id} has an approved commit, but the board still says todo. Correct its stage.`,
+      `Board: ${task.id}`,
+      `correct the stage of ${task.id} on the board`,
+    );
+  }
+
+  // 6d. The approval does not cover the target branch as it is now
+  if (task.pr && isWorkingStage(task.stage)) {
+    const head = shortSha(currentSha);
+    const { number, baseBranch, targetSha } = task.pr;
+    if (approval.status === 'superseded-by-target') {
+      const [reviewed, current] = shortPair(
+        approval.latestApproved?.baseSha ?? '',
+        targetSha ?? '',
+      );
+      return ownerMust(
+        `${head} was reviewed on ${reviewed}, but ${baseBranch} is now at ${current}. Merge ${baseBranch} into ${task.branch} and push for a new review.`,
+        `Take in ${baseBranch}`,
+      );
+    }
+    if (approval.status === 'target-unknown') {
+      return targetSha
+        ? otherMust(
+            reviewer,
+            `The approval of ${head} names no target commit, so its base is unknown. Review ${head} on ${baseBranch} at ${shortSha(targetSha)}.`,
+            `Review ${head}`,
+            `review ${head} on the current ${baseBranch}`,
+          )
+        : otherMust(
+            reviewer,
+            `The target branch ${baseBranch} of PR #${number} was not found. Check where it should go.`,
+            `Check #${number}`,
+            `check the target of PR #${number}`,
+          );
+    }
+  }
+
   // 7. Approved on exact current head -> check PR + checks readiness
-  if (approval.status === 'approved-current') {
+  if (approval.status === 'approved-current' && isWorkingStage(task.stage)) {
     if (!task.pr) {
       const action = `No open PR for ${task.id}. Open PR to main.`;
       return {
@@ -1189,7 +1404,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
   // Each builder desk shows active work first, then a pending lesson, then closed tasks.
   const deskRank = (ev: EvaluatedTask): number => {
     if (ev.next === NOBODY) return 2;
-    return ev.decisionNeeded && ev.task.stage !== 'blocked' ? 1 : 0;
+    return ev.task.stage === 'merged' || ev.task.pr?.merged ? 1 : 0;
   };
   const taskByOwner = new Map<string, EvaluatedTask>();
   for (const ev of evaluated) {

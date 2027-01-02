@@ -14,7 +14,10 @@ const TEAM: TeamMember[] = [
 ];
 const pr = base['/pulls/18'].body;
 const AT = '2026-12-29T10:07:00Z';
-const CODE = { task: 'T-1', sequence: 1, kind: 'code', pr: pr.number, headSha: pr.head.sha, at: AT };
+const CODE = {
+  task: 'T-1', sequence: 1, kind: 'code', pr: pr.number, headSha: pr.head.sha,
+  baseSha: pr.base.sha, planRevision: 'p1', at: AT,
+};
 
 /** One task with PR #18, which passes, and any review files. */
 async function read(
@@ -205,9 +208,10 @@ describe('Blocker details in the desk panel', () => {
 describe('Live without a team', () => {
   it('keeps the pilot team, its review folder and the names in older blockers', async () => {
     const reviews = {
-      'reviews/astra/T-1/1.json': { ...CODE, verdict: 'APPROVED', reviewer: 'astra' },
+      'reviews/astra/T-1/1.json': { ...CODE, kind: 'plan', verdict: 'PLAN_OK', reviewer: 'astra' },
+      'reviews/astra/T-1/2.json': { ...CODE, sequence: 2, verdict: 'APPROVED', reviewer: 'astra' },
     };
-    const { view } = await read({ owner: 'builder' }, { reviews });
+    const { view } = await read({ owner: 'builder', planRevision: 'p1' }, { reviews });
     expect(view.readyToInspect).toMatchObject([{ nextPerson: 'Yuvaraj' }]);
     expect(view.desksById['builder']!.approval.label).toMatch(/by Astra$/);
 

@@ -5,15 +5,13 @@
 //   node tests/browser/replay.cjs [folder for screenshots and the video] [part of a check's name]
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { existsSync, mkdirSync, readFileSync, renameSync } = require('node:fs');
-const { createServer } = require('node:http');
-const { extname, join } = require('node:path');
+const { existsSync, mkdirSync, renameSync } = require('node:fs');
+const { join } = require('node:path');
 const { chromium } = require('playwright');
+const { open, pause, root, serveOffice } = require('./office.cjs');
 
-const root = join(__dirname, '../..');
 const [, , out, only = ''] = process.argv;
 if (out) mkdirSync(out, { recursive: true });
-const github = JSON.parse(readFileSync(join(root, 'src/source/__fixtures__/base.json'), 'utf8'));
 const TITLES = [
   'The builder gets a small task', 'The first version passes its tests',
   'A separate reviewer reads that exact commit', 'The reviewer finds what the tests missed',
@@ -22,38 +20,6 @@ const TITLES = [
   'You published it. Its required check is still running.',
   'For a moment, everything matched', 'Then main moved, and the approval stopped counting',
 ];
-const pause = (ms) => new Promise((done) => setTimeout(done, ms));
-
-/** The built office. Answers to paths that `hold` matches wait for release(). */
-function serveOffice() {
-  const waiting = [];
-  const state = {
-    hold: null,
-    release: () => { for (const answer of waiting.splice(0)) answer(); },
-  };
-  const server = createServer(async (request, response) => {
-    const { pathname, search } = new URL(request.url, 'http://x');
-    const json = (body) => {
-      response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify(body));
-    };
-    if (pathname === '/auth/session') return json({ login: 'demo', expiresAt: Date.now() + 3e6 });
-    if (pathname === '/auth/repositories') {
-      return json({ installations: [{ account: 'mira', manageUrl: 'https://github.com/settings/installations/12', repositories: ['mira/office'] }] });
-    }
-    if (pathname.startsWith('/auth/repos/mira/office')) {
-      if (state.hold?.test(pathname)) await new Promise((done) => waiting.push(done));
-      const hit = github[pathname.replace('/auth/repos/mira/office', '') + search];
-      if (!hit) { response.statusCode = 404; return response.end(); }
-      return typeof hit.body === 'string' ? response.end(hit.body) : json(hit.body);
-    }
-    const file = join(root, 'dist', pathname === '/' ? 'index.html' : pathname);
-    if (!existsSync(file)) { response.statusCode = 404; return response.end(); }
-    response.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' }[extname(file)]);
-    response.end(readFileSync(file));
-  });
-  return new Promise((done) => server.listen(0, '127.0.0.1', () => done({ server, state, url: `http://127.0.0.1:${server.address().port}/` })));
-}
 
 async function serveLocal() {
   const port = 5190;
@@ -65,19 +31,6 @@ async function serveLocal() {
   }
   vite.kill();
   throw new Error('Vite did not start.');
-}
-
-/** Opens a page that fails the run on any error, and counts what it asks the network for. */
-async function open(browser, url, options) {
-  const context = await browser.newContext(options);
-  const page = await context.newPage();
-  const requests = [];
-  const problems = [];
-  page.on('request', (request) => requests.push(request.url()));
-  page.on('websocket', (socket) => requests.push(socket.url()));
-  page.on('pageerror', (error) => problems.push(error.message));
-  await page.goto(url);
-  return { context, page, requests, problems };
 }
 
 const title = (page) => page.locator('.step-title').textContent();

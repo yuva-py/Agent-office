@@ -57,7 +57,16 @@
     "body": "{\"task\": \"T-004\", \"sequence\": 1, \"kind\": \"plan\", \"verdict\": \"PLAN_OK\", \"planRevision\": \"p1\", \"reviewer\": \"astra\", \"publishedBy\": \"yuvaraj\", \"at\": \"2026-12-29T09:15:00Z\"}"
   },
   "/git/blobs/00000000000000000000000000000000000000b4": {
-    "body": "{\"task\": \"T-004\", \"sequence\": 2, \"kind\": \"code\", \"verdict\": \"APPROVED\", \"pr\": 18, \"headSha\": \"7aa31c29f8103be4d29a087c11e39a7d6f5c1004\", \"planRevision\": \"p1\", \"reviewer\": \"astra\", \"publishedBy\": \"yuvaraj\", \"at\": \"2026-12-29T10:07:00Z\", \"lesson\": \"Include an empty repository in commit history fixtures.\"}"
+    "body": "{\"task\": \"T-004\", \"sequence\": 2, \"kind\": \"code\", \"verdict\": \"APPROVED\", \"pr\": 18, \"headSha\": \"7aa31c29f8103be4d29a087c11e39a7d6f5c1004\", \"baseSha\": \"062dfd1de9fdfa9a2efc5e0d3b9b43e2416b240a\", \"planRevision\": \"p1\", \"reviewer\": \"astra\", \"publishedBy\": \"yuvaraj\", \"at\": \"2026-12-29T10:07:00Z\", \"lesson\": \"Include an empty repository in commit history fixtures.\"}"
+  },
+  "/git/ref/heads/main": {
+    "body": {
+      "ref": "refs/heads/main",
+      "object": {
+        "sha": "062dfd1de9fdfa9a2efc5e0d3b9b43e2416b240a",
+        "type": "commit"
+      }
+    }
   },
   "/pulls/18": {
     "body": {

@@ -70,6 +70,11 @@ export interface PullRequestInfo {
   url: string;
   headSha: string;
   baseBranch: string;
+  /**
+   * Tip of `baseBranch`, read from the branch itself. Null when there is no such branch,
+   * absent when it was not read. GitHub's own `base.sha` can lag behind it.
+   */
+  targetSha?: string | null;
   state?: 'open' | 'closed';
   draft?: boolean;
   mergeable?: boolean | null;
@@ -84,6 +89,8 @@ export interface Verdict {
   verdict: VerdictValue;
   pr?: number;
   headSha?: string;
+  /** Tip of the target branch that the reviewed head was based on. Older verdicts lack it. */
+  baseSha?: string;
   planRevision?: string;
   reviewer: string;
   publishedBy: string;
