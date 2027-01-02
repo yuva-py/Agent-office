@@ -297,4 +297,30 @@ describe('T-017 / local candidates and remote publication are separate', () => {
     expect(feedback).toEqual([[], [finding]]);
     expect(review).toHaveBeenCalledTimes(2);
   });
+
+  it('launches neither agent when the linked PR already differs from the full starting SHA', async () => {
+    const { assigned, state, ports } = fixture({ startSha: A });
+    state.headSha = B; // same short prefix, different commit
+    const build = vi.fn(ports.build);
+    const review = vi.fn(ports.review);
+    blocked(await run(assigned, { ...ports, build, review }));
+    expect(build).not.toHaveBeenCalled();
+    expect(review).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['approved plan', { planRevision: 'p2' }],
+    ['target branch tip', { baseSha: OTHER }],
+  ] as const)('stops before review if the %s changes during a successful build', async (_label, change) => {
+    const { assigned, state, ports } = fixture();
+    const build = vi.fn(async (input: Parameters<Ports['build']>[0]) => {
+      const candidate = await ports.build(input);
+      Object.assign(state, change);
+      return candidate;
+    });
+    const review = vi.fn(ports.review);
+    blocked(await run(assigned, { ...ports, build, review }));
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(review).not.toHaveBeenCalled();
+  });
 });
