@@ -152,7 +152,7 @@ export async function probeSandbox(home: string, executor: Executor): Promise<Pr
       { name: 'no variables are passed on', ok: !got.environment },
       { name: 'other processes cannot be seen', ok: !got.processes },
       { name: 'Windows drives and programs cannot be reached', ok: !got.windows },
-      { name: 'a timeout ends every process', ok: stopped && !isRunning(mark) },
+      { name: 'a timeout ends every process', ok: stopped && (await isGone(mark)) },
     ];
   } catch (error) {
     return [{ name: 'the sandbox starts', ok: false, detail: (error as Error).message }];
@@ -160,6 +160,15 @@ export async function probeSandbox(home: string, executor: Executor): Promise<Pr
     service.close();
     await place.remove();
   }
+}
+
+/** The kernel ends what is inside a sandbox just after the sandbox itself. */
+async function isGone(mark: string): Promise<boolean> {
+  for (let waited = 0; waited < 2_000; waited += 50) {
+    if (!isRunning(mark)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return false;
 }
 
 /** Whether any process has this mark on its command line. */

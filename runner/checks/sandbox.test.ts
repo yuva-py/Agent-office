@@ -32,7 +32,11 @@ describe.skipIf(!required && !bubblewrapVersion())('bubblewrap', () => {
 it('the same attempts get through without a sandbox, so the probes can tell', async () => {
   const failed = (await probeSandbox(tempFolder(), unsandboxed)).filter(({ ok }) => !ok);
   expect(failed.map(({ name }) => name)).toEqual(
-    expect.arrayContaining(['another folder cannot be read', 'services on this computer cannot be reached']),
+    expect.arrayContaining([
+      'another folder cannot be read',
+      'services on this computer cannot be reached',
+      'a timeout ends every process',
+    ]),
   );
 }, 20_000);
 
