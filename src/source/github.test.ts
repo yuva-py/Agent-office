@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { deriveOfficeView } from '../state/view';
 import base from './__fixtures__/base.json';
 import failedCheck from './__fixtures__/failed-check.json';
@@ -368,5 +368,76 @@ describe('GitHub source — mailbox records', () => {
       [BOARD_PATH]: { body: body.replace('"review"', '"building"') },
     }).view();
     expect(empty.desksById['builder']!.nextAction).toContain('No commits yet');
+  });
+});
+
+describe('GitHub source — a cancelled refresh', () => {
+  const REF = '/git/ref/heads/office/mailbox';
+  const gate = () => {
+    let open = () => {};
+    return { after: new Promise<void>((done) => (open = done)), open: () => open() };
+  };
+
+  it('aborts its open request and starts no other', async () => {
+    const { after, open } = gate();
+    const { source, calls } = setup({ [REF]: { ...(base as Responses)[REF] as Recorded, after } });
+    const before = source.current();
+    const answer = source.refresh();
+    expect(calls[0]!.init.signal!.aborted).toBe(false);
+    source.cancel();
+    expect(calls[0]!.init.signal!.aborted).toBe(true);
+    open();
+    expect(await answer).toBe(before);
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([401, 403, 429])('ignores a late %s and keeps the last snapshot', async (status) => {
+    const { source, calls, play } = setup();
+    const verified = await source.refresh();
+    const { after, open } = gate();
+    play({ [REF]: { status, body: {}, after } }, '2026-12-29T10:50:00Z');
+    const answer = source.refresh();
+    source.cancel();
+    open();
+    await answer;
+    expect(source.current()).toBe(verified);
+
+    // Not blocked by the late answer either
+    play({}, '2026-12-29T10:51:00Z');
+    expect((await source.refresh()).refresh.status).toBe('ok');
+    expect(calls.length).toBeGreaterThan(1);
+  });
+
+  it('never overwrites the refresh that follows it', async () => {
+    const { after, open } = gate();
+    const { source, play } = setup({ '/pulls/18': { ...(base as Responses)['/pulls/18'] as Recorded, after } });
+    const old = source.refresh();
+    source.cancel();
+    play(newPush as Responses, '2026-12-29T10:50:00Z');
+    const fresh = source.refresh();
+    expect(fresh).not.toBe(old);
+    const shown = await fresh;
+    open();
+    await old;
+    expect(source.current()).toBe(shown);
+    expect(source.refresh()).not.toBe(fresh);
+  });
+
+  it('does not show an empty office as verified when access was lost first', async () => {
+    const { source, play } = setup();
+    await source.refresh();
+    const { after, open } = gate();
+    const [ref, pull] = [REF, '/pulls/18'].map((path) => (base as Responses)[path] as Recorded);
+    // The closing look: access is lost while the mailbox still has to answer
+    play(
+      { [REF]: [ref!, { ...ref!, after }], '/pulls/18': [pull!, { status: 403, body: {} }] },
+      '2026-12-29T10:50:00Z',
+    );
+    const answer = source.refresh();
+    await vi.waitFor(() => expect(source.current().tasks).toEqual([]));
+    source.cancel();
+    open();
+    await answer;
+    expect(source.current()).toMatchObject({ tasks: [], refresh: { status: 'failed' } });
   });
 });

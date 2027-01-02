@@ -77,6 +77,14 @@ export type DesksById = Record<PlaceId, DeskView> & {
   [id: DeskId]: DeskView | undefined;
 };
 
+/** Where the work itself is, drawn as a folder. Only the replay knows this. */
+export interface Handoff {
+  at: DeskId;
+  /** The stamp on the folder. */
+  mark: 'changes' | 'approved' | 'waiting' | 'outdated' | null;
+  label: string;
+}
+
 export interface OfficeView {
   fixtureId: string;
   fixtureLabel: string;
@@ -99,6 +107,7 @@ export interface OfficeView {
   decisionsNeeded: QueueItem[];
   waitingForAstra: QueueItem[];
   flaggedTasks: { taskId: string; reason: string }[];
+  handoff?: Handoff;
 }
 
 const MS_PER_MINUTE = 60_000;

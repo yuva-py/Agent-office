@@ -41,6 +41,8 @@ export interface GitHubSource {
   rateLimit: () => RateLimit | null;
   /** Never rejects: a failed refresh resolves to an unverified state. */
   refresh: () => Promise<OfficeState>;
+  /** Ends the running refresh. It starts no further read, and its answers no longer count. */
+  cancel: () => void;
 }
 
 type Json = Record<string, unknown>;
@@ -397,6 +399,14 @@ export function unreadState(
   };
 }
 
+/** One refresh. Its reads carry it along, so none can slip into a later refresh. */
+interface Run {
+  signal: AbortSignal;
+  /** Reads go on side by side, so a failed refresh must hear every answer before it ends. */
+  openReads: Set<Promise<unknown>>;
+  denial: GitHubError | null;
+}
+
 /** Read-only view of one repository, read through the signed-in Worker. */
 export function createGitHubSource(
   config: GitHubConfig,
@@ -415,12 +425,9 @@ export function createGitHubSource(
 
   let rateLimit: RateLimit | null = null;
   let blockedUntil = 0;
-  let inFlight: Promise<OfficeState> | null = null;
+  let inFlight: { answer: Promise<OfficeState>; stop: () => void } | null = null;
   // Blobs and commits are addressed by SHA and never change, so re-reading them wastes quota.
   let immutable = new Map<string, unknown>();
-  // Reads run side by side, so a refresh must hear every answer before it ends
-  const openReads = new Set<Promise<unknown>>();
-  let denial: GitHubError | null = null;
 
   let state = unreadState(slug, now().toISOString(), 'Not refreshed yet.', team);
   const { description } = state;
@@ -443,22 +450,41 @@ export function createGitHubSource(
     );
   }
 
-  function get(path: string, raw = false): Promise<unknown> {
-    const read = request(path, raw);
-    openReads.add(read);
-    const close = () => openReads.delete(read);
+  function get(run: Run, path: string, raw = false): Promise<unknown> {
+    const read = request(run, path, raw);
+    run.openReads.add(read);
+    const close = () => run.openReads.delete(read);
     read.then(close, close);
     return read;
   }
 
   /** Lost access outweighs any other failure, whichever answer came first. */
-  function forgetEverything(reason: GitHubError): void {
-    denial ??= reason;
+  function forgetEverything(run: Run, reason: GitHubError): void {
+    run.denial ??= reason;
     immutable = new Map();
-    state = { ...state, tasks: [] };
+    // At once, because a cancelled refresh never gets to its own end
+    state = { ...failedState(run.denial), tasks: [] };
   }
 
-  async function request(path: string, raw: boolean): Promise<unknown> {
+  function failedState(error: unknown): OfficeState {
+    return {
+      ...state,
+      // The old mailbox and handoff line would read as current
+      description,
+      refresh: {
+        status: 'failed',
+        lastVerifiedAt: state.refresh.lastVerifiedAt,
+        snapshotAt: now().toISOString(),
+        error:
+          error instanceof GitHubError
+            ? error.message
+            : 'GitHub sent data the office could not read.',
+      },
+    };
+  }
+
+  async function request(run: Run, path: string, raw: boolean): Promise<unknown> {
+    run.signal.throwIfAborted();
     if (now().getTime() < blockedUntil) throw rateLimitError();
     let res: Response;
     let body: string;
@@ -472,13 +498,15 @@ export function createGitHubSource(
         // A cached answer would make the head re-check meaningless
         cache: 'no-store',
         credentials: 'same-origin' /* the session cookie, never a token */,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.any([run.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
       });
       // A refusal counts by its status, even if its body never arrives
       body = res.ok ? await res.text() : '';
     } catch {
       throw new GitHubError('Could not reach the office server. Check your connection.');
     }
+    // An answer that was already on its way must not change what a later refresh shows
+    run.signal.throwIfAborted();
 
     const remaining = res.headers.get('x-ratelimit-remaining');
     const resetMs = Number(res.headers.get('x-ratelimit-reset')) * 1000;
@@ -502,36 +530,37 @@ export function createGitHubSource(
       throw rateLimitError();
     }
     const error = failure(res.status, path);
-    if (res.status === 401 || res.status === 403) forgetEverything(error);
+    if (res.status === 401 || res.status === 403) forgetEverything(run, error);
     throw error;
   }
 
   /** Like get, but a 404 is an answer (null) rather than a failure. */
-  async function find(path: string): Promise<Json | null> {
+  async function find(run: Run, path: string): Promise<Json | null> {
     try {
-      return (await get(path)) as Json;
+      return (await get(run, path)) as Json;
     } catch (error) {
       if (error instanceof GitHubError && error.status === 404) return null;
       throw error;
     }
   }
 
-  async function getImmutable<T>(path: string, raw = false): Promise<T> {
+  async function getImmutable<T>(run: Run, path: string, raw = false): Promise<T> {
     // A read that ends after access was lost must not fill the new cache
     const cache = immutable;
-    if (!cache.has(path)) cache.set(path, await get(path, raw));
+    if (!cache.has(path)) cache.set(path, await get(run, path, raw));
     return cache.get(path) as T;
   }
 
-  async function readBranchSha(branch: string): Promise<string | null> {
+  async function readBranchSha(run: Run, branch: string): Promise<string | null> {
     const ref = await find(
+      run,
       `/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`,
     );
     return ref ? (ref.object as { sha: string }).sha : null;
   }
 
-  async function readMailboxSha(): Promise<string> {
-    const sha = await readBranchSha(config.mailboxBranch);
+  async function readMailboxSha(run: Run): Promise<string> {
+    const sha = await readBranchSha(run, config.mailboxBranch);
     if (!sha) {
       throw new GitHubError(
         `Branch ${config.mailboxBranch} was not found in ${slug}.`,
@@ -541,12 +570,12 @@ export function createGitHubSource(
   }
 
   /** Reads every file from one mailbox commit, so its files always belong together. */
-  async function readMailbox(): Promise<Mailbox> {
-    const sha = await readMailboxSha();
+  async function readMailbox(run: Run): Promise<Mailbox> {
+    const sha = await readMailboxSha(run);
     const listing = await getImmutable<{
       truncated: boolean;
       tree: { path: string; type: string; sha: string }[];
-    }>(`/git/trees/${sha}?recursive=1`);
+    }>(run, `/git/trees/${sha}?recursive=1`);
     if (listing.truncated) {
       throw new GitHubError('The mailbox file list is incomplete.');
     }
@@ -554,7 +583,7 @@ export function createGitHubSource(
     const readFile = async (path: string): Promise<string | null> => {
       const file = files.find((entry) => entry.path === path);
       return file
-        ? getImmutable<string>(`/git/blobs/${file.sha}`, true)
+        ? getImmutable<string>(run, `/git/blobs/${file.sha}`, true)
         : null;
     };
 
@@ -600,12 +629,12 @@ export function createGitHubSource(
   }
 
   /** The PR head when the board names a PR, otherwise the task branch. */
-  async function readHead({ task, prNumber }: BoardRecord): Promise<Head> {
+  async function readHead(run: Run, { task, prNumber }: BoardRecord): Promise<Head> {
     if (!prNumber) {
-      const sha = task.branch ? await readBranchSha(task.branch) : null;
+      const sha = task.branch ? await readBranchSha(run, task.branch) : null;
       return { sha, pr: null, prBranch: null };
     }
-    const pr = await find(`/pulls/${prNumber}`);
+    const pr = await find(run, `/pulls/${prNumber}`);
     if (!pr) return { sha: null, pr: null, prBranch: null };
     const head = pr.head as { sha: string; ref: string };
     return {
@@ -625,15 +654,15 @@ export function createGitHubSource(
     };
   }
 
-  async function readEvidence({ sha }: Head): Promise<HeadEvidence> {
+  async function readEvidence(run: Run, { sha }: Head): Promise<HeadEvidence> {
     if (!sha) return { commit: null, checks: [] };
     const [commit, result] = await Promise.all([
       getImmutable<{
         message: string;
         author?: { name?: string };
         committer: { date: string };
-      }>(`/git/commits/${sha}`),
-      get(`/commits/${sha}/check-runs?per_page=100`) as Promise<{
+      }>(run, `/git/commits/${sha}`),
+      get(run, `/commits/${sha}/check-runs?per_page=100`) as Promise<{
         total_count: number;
         check_runs: Json[];
       }>,
@@ -655,14 +684,15 @@ export function createGitHubSource(
     };
   }
 
-  async function readSnapshot(): Promise<Snapshot> {
-    const mailbox = await readMailbox();
-    const readHeads = () => Promise.all(mailbox.records.map(readHead));
+  async function readSnapshot(run: Run): Promise<Snapshot> {
+    const mailbox = await readMailbox(run);
+    const readHeads = () =>
+      Promise.all(mailbox.records.map((record) => readHead(run, record)));
     const before = await readHeads();
-    const evidence = await Promise.all(before.map(readEvidence));
+    const evidence = await Promise.all(before.map((head) => readEvidence(run, head)));
 
     const [mailboxSha, after] = await Promise.all([
-      readMailboxSha(),
+      readMailboxSha(run),
       readHeads(),
     ]);
     if (
@@ -674,10 +704,10 @@ export function createGitHubSource(
     return { mailbox, heads: after, evidence, verifiedAt: now().toISOString() };
   }
 
-  async function readStableSnapshot(): Promise<Snapshot> {
+  async function readStableSnapshot(run: Run): Promise<Snapshot> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await readSnapshot();
+        return await readSnapshot(run);
       } catch (error) {
         if (!(error instanceof MovedError)) throw error;
         if (attempt === 2) {
@@ -687,29 +717,15 @@ export function createGitHubSource(
     }
   }
 
-  async function runRefresh(): Promise<OfficeState> {
-    denial = null;
+  async function runRefresh(run: Run): Promise<OfficeState> {
     try {
       if (badTeam) throw new GitHubError(`The team cannot be used: ${badTeam}.`);
-      const snapshot = await readStableSnapshot();
+      const snapshot = await readStableSnapshot(run);
+      run.signal.throwIfAborted();
       state = toOfficeState(state, snapshot);
     } catch (firstError) {
-      await Promise.allSettled(openReads);
-      const error = denial ?? firstError;
-      state = {
-        ...state,
-        // The old mailbox and handoff line would read as current
-        description,
-        refresh: {
-          status: 'failed',
-          lastVerifiedAt: state.refresh.lastVerifiedAt,
-          snapshotAt: now().toISOString(),
-          error:
-            error instanceof GitHubError
-              ? error.message
-              : 'GitHub sent data the office could not read.',
-        },
-      };
+      await Promise.allSettled(run.openReads);
+      if (!run.signal.aborted) state = failedState(run.denial ?? firstError);
     }
     return state;
   }
@@ -718,10 +734,21 @@ export function createGitHubSource(
     current: () => state,
     rateLimit: () => rateLimit,
     refresh() {
-      inFlight ??= runRefresh().finally(() => {
-        inFlight = null;
-      });
-      return inFlight;
+      if (inFlight) return inFlight.answer;
+      const stop = new AbortController();
+      const run: Run = { signal: stop.signal, openReads: new Set(), denial: null };
+      const started = {
+        stop: () => stop.abort(),
+        answer: runRefresh(run).finally(() => {
+          if (inFlight === started) inFlight = null;
+        }),
+      };
+      inFlight = started;
+      return started.answer;
+    },
+    cancel() {
+      inFlight?.stop();
+      inFlight = null;
     },
   };
 }

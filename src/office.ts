@@ -1,4 +1,7 @@
 import officeConfig from '../office.config.json';
+import recording from './replay/demo.json';
+import { mountReplay } from './replay/replay';
+import type { ReplayController } from './replay/replay';
 import { createOfficeRoom } from './room/createOfficeGame';
 import { createLive } from './source/live';
 import { createRepoSource } from './source/repositories';
@@ -60,6 +63,18 @@ const liveOption = document.createElement('option');
 liveOption.value = LIVE_ID;
 liveOption.textContent = live.current().label;
 fixtureSelect.append(liveOption);
+
+// A recorded run. It is no office state, so it takes the whole page while it is open
+const REPLAY_ID = 'replay';
+const replayOption = document.createElement('option');
+replayOption.value = REPLAY_ID;
+replayOption.textContent = 'Simulated replay: a review from start to end';
+fixtureSelect.append(replayOption);
+const officeEl = document.getElementById('office') as HTMLElement;
+const replayEl = document.getElementById('replay') as HTMLElement;
+const replayOpenBtn = document.getElementById('replay-open') as HTMLButtonElement;
+const replayCloseBtn = document.getElementById('replay-close') as HTMLButtonElement;
+let replay: ReplayController | null = null;
 
 const reducedMotionQuery = window.matchMedia(
   '(prefers-reduced-motion: reduce)',
@@ -237,7 +252,36 @@ function chooseRepository(fullName: string | null): void {
   if (isLive()) openLive();
 }
 
-fixtureSelect.addEventListener('change', () => {
+/** What was shown before the replay, for the way back. */
+let beforeReplay = currentFixtureId;
+
+function openReplay(): void {
+  if (replay) return;
+  beforeReplay = currentFixtureId;
+  // Nothing may be read while a recording plays. Live starts again on the way back
+  live.cancel();
+  currentFixtureId = fixtureSelect.value = REPLAY_ID;
+  officeEl.dataset.showing = 'replay';
+  document.title = 'Simulated replay | Agent Office';
+  fixtureDescEl.textContent = 'A recorded run with fake agents. Nothing here is live.';
+  refreshBtn.hidden = true;
+  rateLimitNoteEl.hidden = true;
+  refreshMetaEl.textContent = 'Simulated replay';
+  refreshMetaEl.className = 'status-pill';
+  replay = mountReplay(replayEl, recording, { reducedMotion: isMotionReduced() });
+  announce('Simulated replay opened. It is paused at step 1 of 9.');
+}
+
+function showSelected(): void {
+  if (fixtureSelect.value === REPLAY_ID) {
+    openReplay();
+    return;
+  }
+  if (replay) {
+    replay.destroy();
+    replay = null;
+    delete officeEl.dataset.showing;
+  }
   currentFixtureId = fixtureSelect.value;
   if (isLive()) {
     openLive();
@@ -245,6 +289,19 @@ fixtureSelect.addEventListener('change', () => {
   }
   showCurrentState();
   announceState('Loaded');
+}
+
+fixtureSelect.addEventListener('change', showSelected);
+
+replayOpenBtn.addEventListener('click', () => {
+  openReplay();
+  replayCloseBtn.focus();
+});
+
+replayCloseBtn.addEventListener('click', () => {
+  fixtureSelect.value = beforeReplay;
+  showSelected();
+  replayOpenBtn.focus();
 });
 
 refreshBtn.addEventListener('click', () => void refreshLive());
@@ -254,6 +311,7 @@ motionToggleBtn.addEventListener('click', () => {
   const reduced = isMotionReduced();
   updateMotionButton();
   roomController.setReducedMotion(reduced);
+  replay?.setReducedMotion(reduced);
   announce(reduced ? 'Room motion paused.' : 'Room motion playing.');
 });
 
@@ -262,6 +320,7 @@ reducedMotionQuery.addEventListener('change', (event) => {
   const reduced = isMotionReduced();
   updateMotionButton();
   roomController.setReducedMotion(reduced);
+  replay?.setReducedMotion(reduced);
 });
 
 updateMotionButton();

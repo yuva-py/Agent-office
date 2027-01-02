@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { claudeCode } from './agents/claude';
@@ -11,8 +12,10 @@ import { summary, trace } from './report';
 import { doctorObstacle, runDoctor } from './setup/doctor';
 import { RunFileError } from './setup/runFile';
 import { runDemo } from './sim/demo';
+import { recordingOf } from './sim/record';
 import { BusyError, defaultHome, listRuns, lockHome } from './store/home';
 import { DamagedLogError } from './store/journal';
+import { recordingDigest } from '../src/replay/recording';
 
 const USAGE = `Agent Office runner
 
@@ -23,6 +26,7 @@ const USAGE = `Agent Office runner
   verify <run>              Compare a reviewed commit with GitHub now. Starts no agent.
   status [<run>]            Show the runs, or everything one run did.
 
+  --record <file>           demo: also write the recording that the office replays
   --new-run                 start: allow another run for a task that already has one
   --review-first            start: check and review the branch as it is, before any build
   --repeat-step             resume: start the agent again that failed or was interrupted
@@ -41,6 +45,7 @@ async function main(): Promise<number> {
   const { values: flags, positionals } = parseArgs({
     allowPositionals: true,
     options: {
+      record: { type: 'string' },
       'new-run': { type: 'boolean', default: false },
       'review-first': { type: 'boolean', default: false },
       'repeat-step': { type: 'boolean', default: false },
@@ -90,7 +95,18 @@ async function main(): Promise<number> {
       if (executor.isolated && !bubblewrapVersion()) {
         throw new RefusedError('The demo needs bubblewrap (on Ubuntu: sudo apt install bubblewrap), or --trust-without-sandbox.');
       }
-      const seen = (await runDemo(executor, log)).map(({ status }) => status).join(', ');
+      if (flags.record && !executor.isolated) {
+        throw new RefusedError('A recording needs the sandbox.');
+      }
+      let recording = '';
+      const outcomes = await runDemo(executor, log, async (run) => {
+        recording = await recordingOf(run);
+      });
+      if (flags.record) {
+        writeFileSync(flags.record, recording);
+        log(`Recorded in ${flags.record}. Its digest is ${recordingDigest(JSON.parse(recording))}`);
+      }
+      const seen = outcomes.map(({ status }) => status).join(', ');
       return seen === 'reviewed-locally, paused, ready, blocked' ? 0 : 2;
     }
     case 'doctor': {

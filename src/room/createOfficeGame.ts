@@ -15,7 +15,7 @@ export function createOfficeRoom(options: {
   initialView: OfficeView;
   initialSelectedDesk: DeskId;
   reducedMotion: boolean;
-  onSelectDesk: (deskId: DeskId) => void;
+  onSelectDesk?: (deskId: DeskId) => void;
 }): OfficeRoomController {
   const scene = new OfficeScene({
     initialView: options.initialView,
