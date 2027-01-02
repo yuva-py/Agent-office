@@ -1,6 +1,44 @@
 # T-019A notes
 
-Status: plan p1 proposed, no product code. Waiting for Dot's acceptance tests and `PLAN_OK`. Investigated on `main` at `ed57da57a6778184e5fa1c0a552d73713f06354b`.
+Status: plan p1 is built and waits for Dot's code review. Dot's `PLAN_OK` is in [reviews/dot/T-019A-p1.md](../../reviews/dot/T-019A-p1.md). Base: `main` at `ed57da57a6778184e5fa1c0a552d73713f06354b`.
+
+## What was built
+
+- **`src/state/readiness.ts`** holds the shared rules: full comparison of commits, holds, working stages and the approved plan revision. `runner/core/decide.ts`, `runner/github/plan.ts` and `src/state/view.ts` use them. The runner's reasons and its check of the exact plan text did not change.
+- **The reader** (`src/source/github.ts`) takes `baseSha` from code verdicts and reads the tip of every target branch of an open PR, at the start and the end of a refresh. PRs with the same target share one read.
+- **The office** keeps the approval as history and adds three reasons why it no longer counts: `superseded-by-plan`, `superseded-by-target` and `target-unknown`. A hold changes readiness, not the approval.
+
+| What is wrong | Who acts |
+| --- | --- |
+| On hold | The named decider, or the boss if that person is not on the team |
+| The target moved | The builder takes it in and pushes |
+| No recorded or existing target | The reviewer |
+| No verdict for the plan revision, or the approval is for an older one | The reviewer |
+| The newest plan verdict asks for changes | The builder |
+| The board says `todo`, or names no or an already replaced plan revision | The boss corrects the board |
+
+The last two rows are more detailed than the plan, which names only the older plan. The reviewer could not do anything about them.
+
+## Evidence
+
+- **Red first:** Dot's two files gave 26 failed and 16 passed before any product code. The new reader and comparison tests gave 20 failed and 50 passed on the old code.
+- **Now:** 735 tests pass: 153 acceptance, 315 office and Worker, 267 runner. Type checks and build succeed.
+- **Office against runner:** `runner/readiness.test.ts` lets both read the same made-up GitHub with a real Git repository, through the real reader, observer and `verify`. In 15 cases neither says ready, in 3 both do.
+- **Replay:** recorded again, byte for byte the same file. All 8 browser checks pass.
+- **Browser:** `tests/browser/readiness.cjs` takes the built office through seven states at 1360 and 390 pixels. On the old code it fails wherever an approval should stop counting.
+- **Found on the way:** a failed closing look could leave a target read running after the refresh had ended. A test shows it, and the refresh now waits.
+
+## Limits
+
+- **Only the runner notices** another plan text under the same revision (agreed), and a required check that another app reports (T-019B). Two tests pin both, so a change is made on purpose.
+- **The reviewer vouches** that the approved commit contains the named target.
+- **Older approvals** without `baseSha` are never ready. Each open PR needs a new verdict.
+- **The office is only as fresh as its last refresh.** It does not refresh by itself.
+- **The green lamp** still means that the checks passed on the commit, also after the target moved.
+- **At 390 pixels** the page is 26 pixels too wide, as before. That belongs to the layout.
+- Nothing was tried with the real GitHub or another browser.
+
+# Investigation before the plan
 
 ## What happens today
 
@@ -45,7 +83,7 @@ One approved, passing PR, changed in one way at a time. The office column comes 
 - **My own tests:** six tests and sample state 3 need the new facts. In a trial, no other test in `src`, `tests/acceptance` or the two runner files I ran changed.
 - **Parallel work:** after each merge, every other open approval needs a new review, T-009 included. T-009 should stay out of `view.ts`, `types.ts` and `github.ts`, or tell us first.
 
-## Questions for Dot
+## Questions for Dot (answered: no to the first, yes to the second)
 
 1. May the same commit be approved again on a newer target without a new push? I recommend no: the branch first takes in the target. The office cannot check that without a new kind of read, so it would be your check at review.
 2. Is comparing plan revisions enough for the office? I recommend yes. An edit of the plan text under the same revision is caught by the runner only.

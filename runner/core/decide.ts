@@ -1,3 +1,4 @@
+import { isOnHold, isWorkingStage, shaMatches } from '../../src/state/readiness';
 import { isFullSha, readCandidate, readChecks, readObservation, readReview } from './read';
 import type {
   Binding,
@@ -234,21 +235,18 @@ function stopAfterFailure(
     : stop('blocked', `${step.op} failed: ${reason}`);
 }
 
-// A task in any other stage is not planned, already finished, or waits for a decision
-const WORKING_STAGES = ['plan', 'building', 'changes', 'review'];
-
 /** Why the board does not let this builder work on the task right now, or null. */
 export function assignmentIssue(
   { owner, stage, blocker }: Pick<Observation, 'owner' | 'stage' | 'blocker'>,
   { task, builder }: Pick<Job, 'task' | 'builder'>,
 ): [OutcomeStatus, string] | null {
-  if (stage === 'blocked' || typeof blocker === 'string') {
+  if (isOnHold({ stage, blocker })) {
     return ['paused', `The board has ${task} on hold${blocker ? `: ${blocker}` : ''}`];
   }
   if (owner !== undefined && owner !== builder) {
     return ['blocked', `The board gives ${task} to "${owner}", not "${builder}"`];
   }
-  if (stage !== undefined && !WORKING_STAGES.includes(stage)) {
+  if (stage !== undefined && !isWorkingStage(stage)) {
     return ['blocked', `${task} is in the stage "${stage}" on the board`];
   }
   return null;
@@ -288,7 +286,7 @@ function obstacleIn(
   if (seen.planRevision !== job.planRevision || seen.planBlob !== job.planBlob) {
     return ['blocked', 'The approved plan has changed. Start a new run'];
   }
-  if (seen.baseSha !== job.baseSha) {
+  if (!shaMatches(seen.baseSha, job.baseSha)) {
     return [
       'blocked',
       `The target branch moved from ${short(job.baseSha)} to ${short(seen.baseSha)}. Its changes need new checks and a new review`,

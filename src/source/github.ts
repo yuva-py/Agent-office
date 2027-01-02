@@ -262,6 +262,10 @@ function parseVerdict(
   if (kind === 'code' && !(headSha && FULL_SHA.test(headSha))) {
     return 'does not name a full head SHA';
   }
+  const baseSha = kind === 'code' ? (raw.baseSha ?? undefined) : undefined;
+  if (baseSha !== undefined && !(typeof baseSha === 'string' && FULL_SHA.test(baseSha))) {
+    return 'does not name its target with a full SHA';
+  }
   if (kind === 'code' && !isPrNumber(raw.pr)) return 'does not name a PR';
   if (raw.reviewer !== reviewerId) return `was not reviewed by ${reviewerId}`;
   const at = isoTime(raw.at);
@@ -273,6 +277,7 @@ function parseVerdict(
     verdict,
     pr: isPrNumber(raw.pr) ? raw.pr : undefined,
     headSha,
+    baseSha,
     planRevision: text(raw.planRevision),
     reviewer: reviewerId,
     publishedBy: text(raw.publishedBy) ?? 'unknown',
@@ -331,7 +336,14 @@ function toChecks(runs: Json[], expected: string[]): CheckRun[] {
 
 /** Everything about a head that must stay put; mergeability is computed lazily by GitHub. */
 function fingerprint({ sha, pr }: Head): string {
-  return JSON.stringify([sha, pr?.state, pr?.draft, pr?.merged, pr?.baseBranch]);
+  return JSON.stringify([
+    sha,
+    pr?.state,
+    pr?.draft,
+    pr?.merged,
+    pr?.baseBranch,
+    pr?.targetSha,
+  ]);
 }
 
 function toOfficeState(base: OfficeState, snapshot: Snapshot): OfficeState {
@@ -654,6 +666,21 @@ export function createGitHubSource(
     };
   }
 
+  /** All heads, and for every open PR the tip of the branch it targets. */
+  async function readHeads(run: Run, records: BoardRecord[]): Promise<Head[]> {
+    const heads = await Promise.all(records.map((record) => readHead(run, record)));
+    const open = heads.flatMap(({ pr }) => (pr?.state === 'open' ? [pr] : []));
+    const targets = new Map(
+      await Promise.all(
+        [...new Set(open.map(({ baseBranch }) => baseBranch))].map(
+          async (branch) => [branch, await readBranchSha(run, branch)] as const,
+        ),
+      ),
+    );
+    for (const pr of open) pr.targetSha = targets.get(pr.baseBranch);
+    return heads;
+  }
+
   async function readEvidence(run: Run, { sha }: Head): Promise<HeadEvidence> {
     if (!sha) return { commit: null, checks: [] };
     const [commit, result] = await Promise.all([
@@ -686,15 +713,13 @@ export function createGitHubSource(
 
   async function readSnapshot(run: Run): Promise<Snapshot> {
     const mailbox = await readMailbox(run);
-    const readHeads = () =>
-      Promise.all(mailbox.records.map((record) => readHead(run, record)));
-    const before = await readHeads();
+    const before = await readHeads(run, mailbox.records);
     const evidence = await Promise.all(before.map((head) => readEvidence(run, head)));
 
-    const [mailboxSha, after] = await Promise.all([
-      readMailboxSha(run),
-      readHeads(),
-    ]);
+    const closingLook = [readMailboxSha(run), readHeads(run, mailbox.records)] as const;
+    // Heads start more reads on their way, so a failure next to them has to wait
+    await Promise.allSettled(closingLook);
+    const [mailboxSha, after] = await Promise.all(closingLook);
     if (
       mailboxSha !== mailbox.sha ||
       after.some((head, i) => fingerprint(head) !== fingerprint(before[i]!))

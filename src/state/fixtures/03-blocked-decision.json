@@ -108,6 +108,7 @@
         "url": "https://github.com/yuvaraj/agent-office/pull/19",
         "headSha": "9d3e11a7c4b82e5091fa0c23781be40562ac5005",
         "baseBranch": "main",
+        "targetSha": "5f0e83b1c6a94d27be1830f7a2c95d4416e7b0c9",
         "draft": false,
         "mergeable": true,
         "merged": false
@@ -150,6 +151,7 @@
           "verdict": "APPROVED",
           "pr": 19,
           "headSha": "9d3e11a7c4b82e5091fa0c23781be40562ac5005",
+          "baseSha": "5f0e83b1c6a94d27be1830f7a2c95d4416e7b0c9",
           "planRevision": "p1",
           "reviewer": "astra",
           "publishedBy": "yuvaraj",
