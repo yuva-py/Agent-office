@@ -9,6 +9,7 @@ export default defineConfig({
     include: [
       'src/**/*.test.ts',
       'worker/**/*.test.ts',
+      'runner/**/*.test.ts',
       'tests/acceptance/**/*.test.ts',
     ],
   },

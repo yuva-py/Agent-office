@@ -174,6 +174,8 @@ function parseBoardRecord(
       since: need(isoTime(raw.blocker.since), 'blocker.since', ''),
       resumeStage: oneOf(raw.blocker.resumeStage, STAGES),
     };
+  } else if (raw.blocker !== null && raw.blocker !== undefined) {
+    issues.push('blocker is not a record');
   }
 
   const task: Task = {
@@ -304,6 +306,7 @@ function toChecks(runs: Json[], expected: string[]): CheckRun[] {
       status,
       url: text(run.html_url),
       detail: output ?? (status === 'pass' ? undefined : text(run.conclusion)),
+      app: isObject(run.app) ? text(run.app.slug) : undefined,
     };
   });
   const missing = expected
@@ -355,6 +358,7 @@ function toOfficeState(base: OfficeState, snapshot: Snapshot): OfficeState {
     .find(Boolean);
   return {
     ...base,
+    mailboxSha: mailbox.sha,
     description: `Mailbox at ${mailbox.sha.slice(0, 7)}.${
       handoff ? ` Latest handoff: ${handoff.slice(0, 140)}` : ' No handoff yet.'
     }`,

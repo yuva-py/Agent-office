@@ -19,7 +19,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx vitest run src/ worker/
+      # The runner's sandbox tests fail, and are not skipped, when this is missing
+      - name: Install the sandbox
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          # Ubuntu 24.04 blocks the user namespaces that it needs
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npx vitest run src/ worker/ runner/
+      - run: npm run build
+      - name: Show one simulated review cycle
+        run: npm run --silent runner -- demo
 
   acceptance:
     name: Acceptance tests

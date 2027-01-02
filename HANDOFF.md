@@ -1,8 +1,28 @@
 # HANDOFF — Agent Office
 
-## T-008: Support any roster and reviewer
+## T-017: First local review runner (third code review)
 
-Branch `task/T-008-roster`, built from plan p1 after Astra's PLAN OK. Next: Astra reviews the PR head, Yuvaraj decides on the merge.
+Next: Dot reviews the corrections on PR #7. The reviews are `reviews/dot/T-017-code-*.md`, and the answers are in the notes under "Dot's second code review" and the one before it. After that, Yuvaraj runs `doctor` in WSL and decides on a first real run.
+
+- **Read first**: [runner/README.md](runner/README.md) for use and structure, then "What was built" in [docs/plans/T-017-notes.md](docs/plans/T-017-notes.md) for evidence and limits. The approved plan is [docs/plans/T-017.md](docs/plans/T-017.md). Do not edit it, its exact bytes were approved.
+- **Branch**: `claude/busy-feynman-ihnw0n`, PR #7, with Dot's branch merged at `e78811e`.
+- **The one decision function** is `runner/core/decide.ts`. It reads only the log. A new rule belongs there, with its fact added to `Observation`.
+- **Nothing trusts an agent**: paths are checked after every build, the runner states what was reviewed, and results are parsed strictly in `runner/core/read.ts`.
+- **Git and GitHub's API must agree** on the board, the base and the head before anything counts (`runner/github/observer.ts`).
+- **Recovery needs proof**: only an empty trace means never launched, and only `completed.json` means it succeeded. Anything else pauses.
+- **The run is tied to its branch and goal** on the board. A change of either needs a new run.
+- **A new agent program** is one file in `runner/agents/` plus probes in `runner/setup/doctor.ts`. Without probes it cannot run.
+- **Never pass `--sandbox` to Codex**: it silently replaces the stricter profile, and other folders become readable.
+- **Decided by Yuvaraj**: the reviewer ID `astra` now belongs to Dot and old reviews stay Astra's; `main` gets protected; WSL is the first platform.
+- **Waiting for Yuvaraj**: the mailbox entries and the rules for `main`, both written out in the notes.
+- **Verified**: 584 tests pass (111 acceptance, 473 unit), with all type checks, the build, the demo and `doctor` with the real programs and scripted replies.
+- **Not verified**: no model was called, and nothing has run on WSL yet.
+
+---
+
+## Earlier: T-008 (Support any roster and reviewer)
+
+Merged in PR #6.
 
 - **Team**: `GitHubConfig.team` is an optional list of `{ id, name, role }`, passed through `createLive` and kept in memory. `src/state/team.ts` holds the rules: unique lowercase IDs, exactly one reviewer, exactly one boss, any number of builders. A team that breaks them leaves Live unverified with the reason, and nothing is read.
 - **No team set** means the pilot team: `builder`, `second-builder`, `astra` and `yuvaraj`. The app sets none yet, so it looks the same as before. The screen for it is T-011, saving it is T-012.

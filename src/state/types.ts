@@ -61,6 +61,8 @@ export interface CheckRun {
   status: CheckStatus;
   url?: string;
   detail?: string;
+  /** Slug of the GitHub App that reported it. Any app can use any name. */
+  app?: string;
 }
 
 export interface PullRequestInfo {
@@ -123,6 +125,8 @@ export interface OfficeState {
   label: string;
   description: string;
   repo: string;
+  /** The mailbox commit that the tasks were read from. */
+  mailboxSha?: string;
   repoUrl: string;
   refresh: RefreshState;
   /** The configured team, absent for the pilot team. */
