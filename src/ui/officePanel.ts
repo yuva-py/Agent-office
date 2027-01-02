@@ -1,4 +1,4 @@
-import { checkWarning, describeRule } from '../state/checks';
+import { checkWarning, describeReporter, describeRule } from '../state/checks';
 import type { CheckRun, DeskId } from '../state/types';
 import { shortSha } from '../state/view';
 import type { DeskView, LampColor, OfficeView, QueueItem } from '../state/view';
@@ -176,7 +176,12 @@ function createCheckList(checks: readonly CheckRun[]): HTMLUListElement {
       createLampBadge(lampColor, label),
       el('span', 'check-name', check.name),
     );
-    for (const text of [check.detail, check.ignored]) {
+    // Sample data names no apps
+    const reporter =
+      check.counts === undefined
+        ? undefined
+        : `${check.status === 'missing' ? 'expected from' : 'from'} ${describeReporter(check)}`;
+    for (const text of [reporter, check.detail, check.ignored]) {
       if (text) li.append(el('span', 'check-detail', text));
     }
     ul.append(li);

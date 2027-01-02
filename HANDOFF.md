@@ -2,7 +2,7 @@
 
 ## T-019B: Trusted check sources (code review)
 
-Next: Dot reviews the code. Then Yuvaraj decides about the merge.
+Next: Dot reviews the corrections to the first code review. Then Yuvaraj decides about the merge.
 
 - **Read first**: [docs/plans/T-019B-notes.md](docs/plans/T-019B-notes.md) for what was built, evidence, limits and the preparation of the first real run. Do not edit the approved plan [docs/plans/T-019B.md](docs/plans/T-019B.md).
 - **Trust an app** by its numeric ID, never by its name or slug: in `office.config.json` for the office, in the run file for the runner. A plain check name means GitHub Actions.

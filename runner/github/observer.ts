@@ -1,7 +1,7 @@
 import type { Observation } from '../core/types';
 import type { PrivateRepository } from '../git/repository';
 import { createGitHubSource } from '../../src/source/github';
-import { requiredState, toRules } from '../../src/state/checks';
+import { describeReporter, requiredState, toRules } from '../../src/state/checks';
 import type { CheckEntry } from '../../src/state/checks';
 import type { CheckRun, Task, TeamMember } from '../../src/state/types';
 import { findApprovedPlan } from './plan';
@@ -53,13 +53,10 @@ function objectionTo({ pr, verdicts }: Task): string | undefined {
 
 /** Results that do not count are still worth a line in the log. */
 function notesOn(checks: readonly CheckRun[]): string[] {
-  return checks.flatMap(({ name, status, counts, app, appId, ignored }) => {
-    if (counts) return [];
-    if (ignored !== 'not required') {
-      const reporter = app ? `${app}${appId ? ` (app ${appId})` : ''}` : 'an unnamed app';
-      return [`${name}: ${status} from ${reporter} (not counted)`];
-    }
-    return status === 'pass' ? [] : [`${name}: ${status} (not required)`];
+  return checks.flatMap((check) => {
+    const { name, status, counts, ignored } = check;
+    if (counts || (status === 'pass' && ignored === 'not required')) return [];
+    return [`${name}: ${status} from ${describeReporter(check)} (${ignored})`];
   });
 }
 

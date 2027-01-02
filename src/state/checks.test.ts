@@ -115,7 +115,7 @@ describe('results that count', () => {
     expect(checkWarning([
       run('pass'),
       run('fail', { counts: false, name: 'lint', app: 'some-ci', ignored: 'not required' }),
-      run('pending', { counts: false, app: 'some-ci', ignored: 'some-ci (app 78) is not trusted for it' }),
-    ])).toBe('Not counted: lint failed (not required), build is pending (some-ci (app 78) is not trusted for it).');
+      run('pending', { counts: false, app: 'some-ci', appId: 78, ignored: 'not trusted for it' }),
+    ])).toBe('Not counted: lint from some-ci (app 77) failed (not required), build from some-ci (app 78) is pending (not trusted for it).');
   });
 });

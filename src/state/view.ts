@@ -1,4 +1,4 @@
-import { checkWarning, describeRule, GITHUB_ACTIONS } from './checks';
+import { checkWarning, describeReporter, GITHUB_ACTIONS } from './checks';
 import type {
   CheckRule,
   CheckRun,
@@ -292,8 +292,9 @@ function usedByOthers(check: CheckRun | null, checks: CheckRun[]): boolean {
 /** With its app where the name alone could be misunderstood. */
 function nameOf(check: CheckRun, checks: CheckRun[]): string {
   const { name, appId } = check;
-  return appId !== undefined && (appId !== GITHUB_ACTIONS || usedByOthers(check, checks))
-    ? describeRule({ name, appId })
+  const shared = checks.some((other) => other.name === name && other.appId !== appId);
+  return appId !== undefined && (appId !== GITHUB_ACTIONS || shared)
+    ? `${name} from ${describeReporter(check)}`
     : name;
 }
 
@@ -685,7 +686,7 @@ function evaluateTask(
   // 4. Test failure — builder must act (acceptance tests are meant to fail before code exists)
   if (firstFailure && task.stage !== 'tests' && task.stage !== 'plan') {
     const shaSuffix = currentSha ? ` on ${shortSha(currentSha)}` : '';
-    const action = `${firstFailure.name} failed${shaSuffix}. Open test log.`;
+    const action = `${nameOf(firstFailure, task.checks)} failed${shaSuffix}. Open test log.`;
     return {
       task,
       actorAction: action,

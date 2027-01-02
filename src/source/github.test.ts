@@ -8,6 +8,7 @@ import missingCheck from './__fixtures__/missing-check.json';
 import newPush from './__fixtures__/new-push-after-approval.json';
 import rateLimit from './__fixtures__/rate-limit.json';
 import skippedCheck from './__fixtures__/skipped-check.json';
+import type { CheckEntry } from '../state/checks';
 import { createGitHubSource } from './github';
 
 interface Recorded {
@@ -27,17 +28,17 @@ const CONFIG = {
   owner: 'yuva-py',
   repo: 'Agent-office',
   mailboxBranch: 'office/mailbox',
-  expectedChecks: ['Unit tests', 'Acceptance tests'],
+  expectedChecks: ['Unit tests', 'Acceptance tests'] as CheckEntry[],
 };
 const PREFIX = '/auth/repos/yuva-py/Agent-office';
 
-function setup(overrides: Responses = {}) {
+function setup(overrides: Responses = {}, config: Partial<typeof CONFIG> = {}) {
   let responses: Responses = { ...(base as Responses), ...overrides };
   let clock = '2026-12-29T10:42:00Z';
   const calls: { path: string; init: RequestInit }[] = [];
   const played = new Map<string, number>();
 
-  const source = createGitHubSource(CONFIG, {
+  const source = createGitHubSource({ ...CONFIG, ...config }, {
     now: () => new Date(clock),
     fetch: async (url, init) => {
       const path = String(url).replace(PREFIX, '');
@@ -651,7 +652,7 @@ describe('GitHub source — which check results count', () => {
       run('Lint', { conclusion: 'failure' }),
       run('Unit tests', { conclusion: 'failure', app: { id: 77, slug: 'some-ci' } }),
     ]);
-    const warning = 'Not counted: Lint failed (not required), Unit tests failed (some-ci (app 77) is not trusted for it).';
+    const warning = 'Not counted: Lint from GitHub Actions failed (not required), Unit tests from some-ci (app 77) failed (not trusted for it).';
     expect(office.readyToInspect.map(({ nextAction }) => nextAction)).toEqual([
       `PR #18 passes its required checks on 7aa31c2. Inspect on GitHub. ${warning}`,
     ]);
@@ -669,17 +670,57 @@ describe('GitHub source — which check results count', () => {
     expect(checks.at(-1)).toMatchObject({ name: 'Unit tests', appId: 15368, counts: true, status: 'missing' });
   });
 
-  it('hides a skipped result only when nobody asked for its name', async () => {
-    const foreign = { conclusion: 'skipped', app: { id: 77, slug: 'some-ci' } };
-    const { office, checks } = await read([...required, run('Deploy', foreign), run('Unit tests', foreign)]);
-    expect(checks.map(({ name, counts }) => [name, counts])).toEqual([
-      ['Unit tests', true], ['Acceptance tests', true], ['Unit tests', false],
+  it('keeps every result that does not count, whatever it says', async () => {
+    const foreign = (conclusion: string) => ({ conclusion, app: { id: 77, slug: 'some-ci' } });
+    const { office, checks } = await read([
+      ...required,
+      run('Deploy', foreign('skipped')),
+      run('Lint', { ...foreign('neutral'), output: { title: '2 hints' } }),
+      run('Unit tests', foreign('stale')),
+    ]);
+    expect(checks.slice(2)).toMatchObject([
+      { name: 'Deploy', appId: 77, counts: false, status: 'skipped', detail: 'skipped', ignored: 'not required' },
+      { name: 'Lint', appId: 77, counts: false, status: 'skipped', detail: 'neutral: 2 hints', ignored: 'not required' },
+      { name: 'Unit tests', appId: 77, counts: false, status: 'skipped', detail: 'stale', ignored: 'not trusted for it' },
     ]);
     expect(office.readyToInspect).toHaveLength(1);
   });
 
+  it('says which of two trusted apps failed', async () => {
+    const expectedChecks = ['Unit tests', { name: 'Unit tests', appId: 77 }];
+    const runs = [run('Unit tests'), run('Unit tests', { conclusion: 'failure', app: { id: 77 } })];
+    const { view } = setup(answer(runs), { expectedChecks });
+    const { desksById } = await view();
+    expect(desksById['builder']!.nextAction).toBe('Unit tests from app 77 failed on 7aa31c2. Open test log.');
+  });
+
+  it('does not call a trusted app untrusted while another one is missing', async () => {
+    const expectedChecks = ['Unit tests', { name: 'Unit tests', appId: 77 }];
+    const { view, source } = setup(answer([run('Unit tests')]), { expectedChecks });
+    const { desksById } = await view();
+    expect(desksById['builder']!.nextAction).toBe(
+      'Unit tests from app 77 is missing on 7aa31c2. Run required checks for PR #18.',
+    );
+    expect(source.current().tasks[0]!.checks.at(-1)).toMatchObject({ appId: 77, detail: 'No result for this head' });
+  });
+
+  it.each<[string, unknown]>([
+    ['is null', null],
+    ['has a list as its name', run('Lint', { name: ['Lint'] })],
+    ['has no name', run('Lint', { name: undefined })],
+    ['has a blank name', run('Lint', { name: ' ' })],
+    ['has a list as its status', run('Lint', { status: ['completed'] })],
+    ['has a list as its conclusion', run('Lint', { conclusion: ['success'] })],
+  ])('leaves nothing ready when one result %s', async (_, bad) => {
+    const office = await setup(answer([...required, bad as object])).view();
+    expect(office.readyToInspect).toEqual([]);
+    expect(office.stale).toBe(true);
+  });
+
   it.each<[string, object]>([
     ['is longer than what was sent', { total_count: 3 }],
+    ['is shorter than what was sent', { total_count: 1 }],
+    ['is zero', { total_count: 0 }],
     ['is missing', { total_count: undefined }],
     ['is text', { total_count: '2' }],
     ['is not a number of results', { total_count: -1 }],

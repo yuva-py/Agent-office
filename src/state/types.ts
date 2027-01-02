@@ -67,7 +67,7 @@ export interface CheckRun {
   appId?: number;
   /** False when the result is only shown. Absent in sample data, where all count. */
   counts?: boolean;
-  /** Why it does not count. */
+  /** Why it does not count, such as "not required". */
   ignored?: string;
 }
 

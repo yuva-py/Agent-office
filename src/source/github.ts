@@ -326,24 +326,34 @@ function checkStatus(run: Json): CheckStatus {
   }
 }
 
-function toChecks(runs: Json[], rules: readonly CheckRule[]): CheckRun[] {
+/** A result that cannot be read might be a failure, so it must not just drop out. */
+const isResult = (run: unknown): run is Json & { name: string } =>
+  isObject(run) &&
+  text(run.name) !== undefined &&
+  typeof run.status === 'string' &&
+  (run.conclusion == null || typeof run.conclusion === 'string');
+
+function toChecks(runs: (Json & { name: string })[], rules: readonly CheckRule[]): CheckRun[] {
   const results = runs.map((run): CheckRun => {
     const status = checkStatus(run);
-    const output = isObject(run.output) ? text(run.output.title) : undefined;
+    const title = isObject(run.output) ? text(run.output.title) : undefined;
+    const conclusion = text(run.conclusion);
+    // "Skipped" also covers neutral and stale, so the word itself has to stay
+    const detail =
+      status === 'skipped' && conclusion !== 'skipped'
+        ? [conclusion, title].filter(Boolean).join(': ')
+        : title ?? (status === 'pass' ? undefined : conclusion);
     const app = isObject(run.app) ? run.app : {};
     return {
-      name: String(run.name),
+      name: run.name,
       status,
       url: text(run.html_url),
-      detail: output ?? (status === 'pass' ? undefined : text(run.conclusion)),
+      detail: detail || undefined,
       app: text(app.slug),
       appId: Number.isSafeInteger(app.id) ? (app.id as number) : undefined,
     };
   });
-  // A skipped check that nobody expects (say, a deploy job) says nothing
-  return judgeChecks(results, rules).filter(
-    ({ name, status }) => status !== 'skipped' || rules.some((rule) => rule.name === name),
-  );
+  return judgeChecks(results, rules);
 }
 
 /** Everything about a head that must stay put; mergeability is computed lazily by GitHub. */
@@ -709,18 +719,17 @@ export function createGitHubSource(
         committer: { date: string };
       }>(run, `/git/commits/${sha}`),
       get(run, `/commits/${sha}/check-runs?per_page=100`) as Promise<{
-        total_count: number;
-        check_runs: Json[];
+        total_count: unknown;
+        check_runs: unknown;
       }>,
     ]);
-    // GitHub sends at most 100 results and says how many there are
-    if (
-      !Array.isArray(result.check_runs) ||
-      !Number.isSafeInteger(result.total_count) ||
-      result.total_count < 0 ||
-      result.total_count > result.check_runs.length
-    ) {
+    // GitHub sends at most 100 results and says how many there are. Any other number,
+    // also a smaller one, means that the answer is not the whole truth
+    if (!Array.isArray(result.check_runs) || result.total_count !== result.check_runs.length) {
       throw new GitHubError(`The check list for ${sha.slice(0, 7)} is incomplete.`);
+    }
+    if (!result.check_runs.every(isResult)) {
+      throw new GitHubError(`The check list for ${sha.slice(0, 7)} has a result without a readable name or status.`);
     }
     if (result.check_runs.some((run) => run.head_sha !== sha)) {
       throw new GitHubError(`Checks for ${sha.slice(0, 7)} name another commit.`);

@@ -132,6 +132,11 @@ describe('the office and the runner on the same check results', () => {
     ['another app still runs the same name', { [CHECK]: 'success', [second]: by(null, 77) }, 'ready'],
     ['a check that is not required fails', { [CHECK]: 'success', Lint: 'failure' }, 'ready'],
     ['a check that is not required still runs', { [CHECK]: 'success', Lint: by(null, 77) }, 'ready'],
+    ['a check that is not required is skipped', { [CHECK]: 'success', Deploy: 'skipped' }, 'ready'],
+    ['a check that is not required is neutral', { [CHECK]: 'success', Lint: by('neutral', 77) }, 'ready'],
+    ['another app skips the same name', { [CHECK]: 'success', [second]: by('skipped', 77) }, 'ready'],
+    ['the name is a list', { [CHECK]: { conclusion: 'success', app: app(15368), name: [CHECK] } }, 'paused'],
+    ['another result has no name', { [CHECK]: 'success', Lint: { conclusion: 'success', app: app(77), name: null } }, 'paused'],
     ['another trusted app passes', { [CHECK]: by('success', 77) }, 'ready', [other]],
     ['both trusted apps pass', { [CHECK]: 'success', [second]: by('success', 77) }, 'ready', [CHECK, other]],
     ['only another app passes', { [CHECK]: by('success', 77) }, 'paused'],
@@ -155,9 +160,9 @@ describe('the office and the runner on the same check results', () => {
     expect(await bothSee(s, rules)).toEqual({ office: runner === 'ready', runner });
   });
 
-  it('agree that an incomplete list proves nothing', async () => {
+  it.each([1, -1])('agree that a list with a total that is off by %i proves nothing', async (unlisted) => {
     const { s } = await published();
-    s.hub.unlisted = 1;
+    s.hub.unlisted = unlisted;
     expect(await bothSee(s)).toEqual({ office: false, runner: 'paused' });
   });
 });

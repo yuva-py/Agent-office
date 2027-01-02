@@ -115,27 +115,30 @@ export function checksFor({ expectedChecks, repositories = {} }: CheckLists, ful
 
 const describeApp = (appId: number | undefined, slug?: string): string => {
   if (appId === GITHUB_ACTIONS) return 'GitHub Actions';
-  if (appId === undefined) return slug ? `${slug} (no app ID)` : 'an unnamed app';
+  if (appId === undefined) return slug ? `${slug} (no valid app ID)` : 'an unnamed app';
   return slug ? `${slug} (app ${appId})` : `app ${appId}`;
 };
 
 export const describeRule = ({ name, appId }: CheckRule): string =>
   `${name} from ${describeApp(appId)}`;
 
+/** The app behind a result, or the one that a missing result has to come from. */
+export const describeReporter = ({ appId, app }: CheckRun): string => describeApp(appId, app);
+
 /** Marks each result, and adds a "missing" for every rule without one. */
 export function judgeChecks(results: readonly CheckRun[], rules: readonly CheckRule[]): CheckRun[] {
   const judged = results.map((result): CheckRun => {
     if (rules.some((rule) => matches(result, rule))) return { ...result, counts: true };
     const ignored = rules.some(({ name }) => name === result.name)
-      ? `${describeApp(result.appId, result.app)} is not trusted for it`
+      ? 'not trusted for it'
       : 'not required';
     return { ...result, counts: false, ignored };
   });
   const missing = rules
     .filter((rule) => !results.some((result) => matches(result, rule)))
     .map(({ name, appId }): CheckRun => {
-      const others = results.filter((result) => result.name === name);
-      const names = [...new Set(others.map(({ appId: id, app }) => describeApp(id, app)))];
+      const others = judged.filter((result) => result.name === name && !result.counts);
+      const names = [...new Set(others.map(describeReporter))];
       return {
         name,
         appId,
@@ -173,10 +176,11 @@ const OUTCOME = { fail: 'failed', pending: 'is pending' } as const;
 
 /** What went wrong among the results that do not count, or null. */
 export function checkWarning(checks: readonly CheckRun[]): string | null {
-  const bad = checks.flatMap(({ name, status, counts, ignored }) =>
-    counts === false && (status === 'fail' || status === 'pending')
-      ? [`${name} ${OUTCOME[status]} (${ignored ?? 'not required'})`]
-      : [],
-  );
+  const bad = checks.flatMap((check) => {
+    const { name, status, counts, ignored } = check;
+    return counts === false && (status === 'fail' || status === 'pending')
+      ? [`${name} from ${describeReporter(check)} ${OUTCOME[status]} (${ignored})`]
+      : [];
+  });
   return bad.length ? `Not counted: ${bad.join(', ')}.` : null;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { start, verify } from './commands';
 import type { Office } from './commands';
-import type { FakeCheck } from './sim/hub';
+import type { FakeApp, FakeCheck } from './sim/hub';
 import { BLOCKER, board, BRANCH, CHECK, plan, publish, reviewed, RUN, scene, TASK, verdictFile } from './testing/office';
 import type { Scene } from './testing/office';
 
@@ -55,7 +55,7 @@ describe('verify after publication', () => {
     const s = await reviewed();
     s.hub.checks.set(publish(s), { [CHECK]: 'success', Preview: 'failure' });
     expect((await verify(s.office, RUN)).status).toBe('ready');
-    expect(JSON.stringify(s.events())).toContain('Preview: fail (not required)');
+    expect(JSON.stringify(s.events())).toContain('Preview: fail from GitHub Actions (not required)');
   });
 
   it('refuses a run without an approval', async () => {
@@ -179,13 +179,17 @@ describe('who reports a required check', () => {
     return { outcome: await verify(s.office, RUN), log: JSON.stringify(s.events()) };
   };
 
-  it.each<[string, string | null]>([['another app', 'other-app'], ['nobody', null]])(
+  it.each<[string, FakeApp, string]>([
+    ['another app', 'other-app', 'other-app (app 999)'],
+    ['an app without a slug', { id: 77 }, 'app 77'],
+    ['nobody', null, 'an unnamed app'],
+  ])(
     'does not accept a pass from %s',
-    async (_, app) => {
+    async (_, app, reporter) => {
       const { outcome, log } = await report({ [CHECK]: { conclusion: 'success', app } });
       expect(outcome).toMatchObject({ status: 'paused', reason: expect.stringContaining('missing') });
       expect(outcome.approvedSha).toBeUndefined();
-      expect(log).toContain('not counted');
+      expect(log).toContain(`pass from ${reporter} (not trusted for it)`);
     },
   );
 

@@ -1,6 +1,6 @@
 # T-019B notes
 
-Status: plan p1 is built and waits for Dot's code review. Dot's `PLAN_OK` is in [reviews/dot/T-019B-p1.md](../../reviews/dot/T-019B-p1.md).
+Status: plan p1 is built. Dot's first code review asked for changes ([reviews/dot/T-019B-code-b9998ef.md](../../reviews/dot/T-019B-code-b9998ef.md)). They are done and wait for a new review. Dot's `PLAN_OK` is in [reviews/dot/T-019B-p1.md](../../reviews/dot/T-019B-p1.md).
 
 ## What was built
 
@@ -10,13 +10,20 @@ Status: plan p1 is built and waits for Dot's code review. Dot's `PLAN_OK` is in 
 - **`office.config.json` is closed to the runner's builder.** No run file can open it. That is stricter than the proposal below.
 - **Wording:** "passes its required checks" instead of "passes", so nobody reads it as "everything passed".
 
+## What the first code review changed
+
+- **A result without a readable name or status** makes the whole answer unusable. Before, a list `["build"]` turned into the name "build" and counted, in the office and in the runner.
+- **The total must match exactly.** Before, a total of 0 next to one pass was accepted. On 39 commits of this repository GitHub's real total always matched.
+- **Every result stays visible** with the app that reported it, also skipped, neutral and stale ones. A missing result names the app it has to come from. The runner's log says the same.
+- **Two required apps with one check name** are told apart when one fails or is missing. An app that is trusted is no longer called untrusted there.
+
 ## Evidence
 
 - **Red first:** Dot's 22 tests gave 11 failed and 11 passed. Of my own tests, 31 failed on the old code (3 of them only because of the new wording), and `checks.test.ts` could not start without the module.
-- **Office against runner:** 25 kinds of check results go through the real reader and the real `verify`, on one made-up GitHub with real Git. They agree in all of them. On the old code 15 failed.
+- **Office against runner:** 31 kinds of check answers go through the real reader and the real `verify`, on one made-up GitHub with real Git. They agree in all of them. Before T-019B, 15 of the first 25 failed.
 - **Found on the way:** an answer of GitHub without a usable total number passed the guard against incomplete lists. It is refused now.
 - **Kept:** the digest of an older run file is pinned in a test, with the value that the runner made before this change. The replay is recorded again byte for byte.
-- **Browser:** `tests/browser/readiness.cjs` shows an optional failure and a wrong app at 1360 and 390 pixels, next to the seven older states.
+- **Browser:** `tests/browser/readiness.cjs` shows optional results and a wrong app at 1360 and 390 pixels, next to the seven older states. It also builds the office with an own list for one repository, where two apps have to report the same name.
 
 ## Limits
 
