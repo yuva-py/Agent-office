@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { isObject } from '../core/read';
 import { isPlainPath } from '../workspace/paths';
+import { readCheckEntries } from '../../src/state/checks';
+import type { CheckEntry } from '../../src/state/checks';
 import { findBuilder, holderOf, PILOT_TEAM, teamIssue } from '../../src/state/team';
 import type { TeamMember } from '../../src/state/types';
 import type { CheckCommand, DependencyRules } from '../checks/checks';
@@ -26,8 +28,8 @@ export interface RunSettings {
   allowedConfig: string[];
   checks: CheckCommand[];
   dependencies: DependencyRules | null;
-  /** Names of the checks that GitHub must report. */
-  requiredChecks: string[];
+  /** The checks that GitHub must report. A plain name means from GitHub Actions. */
+  requiredChecks: CheckEntry[];
   maxFixes: number;
   minutes: { build: number; review: number; check: number };
   allowApiKeys: boolean;
@@ -113,10 +115,11 @@ export function readRunFile(content: string): RunSettings {
         texts(file.dependencies.inputs) && file.dependencies.inputs.length > 0),
     'dependencies needs an install command and its input files',
   );
-  need(
-    texts(file.requiredChecks) && file.requiredChecks.length > 0,
-    'requiredChecks must name the checks GitHub has to report',
-  );
+  try {
+    readCheckEntries(file.requiredChecks, 'requiredChecks');
+  } catch (error) {
+    need(false, (error as Error).message);
+  }
   need(
     Number.isSafeInteger(file.maxFixes) &&
       (file.maxFixes as number) >= 0 && (file.maxFixes as number) <= MAX_FIXES,

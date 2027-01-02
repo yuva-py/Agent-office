@@ -1,5 +1,6 @@
 import type {
   BoardStage,
+  CheckRule,
   CheckRun,
   CheckStatus,
   CommitInfo,
@@ -18,13 +19,16 @@ import {
   PILOT_TEAM,
   teamIssue,
 } from '../state/team';
+import { judgeChecks, readCheckEntries, toRules } from '../state/checks';
+import type { CheckEntry } from '../state/checks';
 import { formatUtcTime } from '../state/view';
 
 export interface GitHubConfig {
   owner: string;
   repo: string;
   mailboxBranch: string;
-  expectedChecks: string[];
+  /** The checks that have to pass, each from the one app that is trusted for it. */
+  expectedChecks: CheckEntry[];
   /** Who works here. The pilot team when omitted. */
   team?: readonly TeamMember[];
 }
@@ -322,34 +326,34 @@ function checkStatus(run: Json): CheckStatus {
   }
 }
 
-function toChecks(runs: Json[], expected: string[]): CheckRun[] {
-  const reported = runs.map((run): CheckRun => {
+/** A result that cannot be read might be a failure, so it must not just drop out. */
+const isResult = (run: unknown): run is Json & { name: string } =>
+  isObject(run) &&
+  text(run.name) !== undefined &&
+  typeof run.status === 'string' &&
+  (run.conclusion == null || typeof run.conclusion === 'string');
+
+function toChecks(runs: (Json & { name: string })[], rules: readonly CheckRule[]): CheckRun[] {
+  const results = runs.map((run): CheckRun => {
     const status = checkStatus(run);
-    const output = isObject(run.output) ? text(run.output.title) : undefined;
+    const title = isObject(run.output) ? text(run.output.title) : undefined;
+    const conclusion = text(run.conclusion);
+    // "Skipped" also covers neutral and stale, so the word itself has to stay
+    const detail =
+      status === 'skipped' && conclusion !== 'skipped'
+        ? [conclusion, title].filter(Boolean).join(': ')
+        : title ?? (status === 'pass' ? undefined : conclusion);
+    const app = isObject(run.app) ? run.app : {};
     return {
-      name: String(run.name),
+      name: run.name,
       status,
       url: text(run.html_url),
-      detail: output ?? (status === 'pass' ? undefined : text(run.conclusion)),
-      app: isObject(run.app) ? text(run.app.slug) : undefined,
+      detail: detail || undefined,
+      app: text(app.slug),
+      appId: Number.isSafeInteger(app.id) ? (app.id as number) : undefined,
     };
   });
-  const missing = expected
-    .filter((name) => !reported.some((check) => check.name === name))
-    .map(
-      (name): CheckRun => ({
-        name,
-        status: 'missing',
-        detail: 'No result for this head',
-      }),
-    );
-  // A skipped check that nobody expects (say, a deploy job) should not hold a PR back.
-  return [
-    ...reported.filter(
-      (check) => check.status !== 'skipped' || expected.includes(check.name),
-    ),
-    ...missing,
-  ];
+  return judgeChecks(results, rules);
 }
 
 /** Everything about a head that must stay put; mergeability is computed lazily by GitHub. */
@@ -445,6 +449,7 @@ export function createGitHubSource(
   const doFetch = deps.fetch ?? ((url, init) => fetch(url, init));
   const now = deps.now ?? (() => new Date());
   const slug = `${config.owner}/${config.repo}`;
+  const rules = toRules(readCheckEntries(config.expectedChecks));
   const repoUrl = `https://github.com/${slug}`;
   const { team } = config;
   const badTeam = team ? teamIssue(team) : null;
@@ -459,7 +464,10 @@ export function createGitHubSource(
   // Blobs and commits are addressed by SHA and never change, so re-reading them wastes quota.
   let immutable = new Map<string, unknown>();
 
-  let state = unreadState(slug, now().toISOString(), 'Not refreshed yet.', team);
+  let state: OfficeState = {
+    ...unreadState(slug, now().toISOString(), 'Not refreshed yet.', team),
+    requiredChecks: rules,
+  };
   const { description } = state;
 
   const rateLimitError = () =>
@@ -711,12 +719,17 @@ export function createGitHubSource(
         committer: { date: string };
       }>(run, `/git/commits/${sha}`),
       get(run, `/commits/${sha}/check-runs?per_page=100`) as Promise<{
-        total_count: number;
-        check_runs: Json[];
+        total_count: unknown;
+        check_runs: unknown;
       }>,
     ]);
-    if (result.total_count > result.check_runs.length) {
+    // GitHub sends at most 100 results and says how many there are. Any other number,
+    // also a smaller one, means that the answer is not the whole truth
+    if (!Array.isArray(result.check_runs) || result.total_count !== result.check_runs.length) {
       throw new GitHubError(`The check list for ${sha.slice(0, 7)} is incomplete.`);
+    }
+    if (!result.check_runs.every(isResult)) {
+      throw new GitHubError(`The check list for ${sha.slice(0, 7)} has a result without a readable name or status.`);
     }
     if (result.check_runs.some((run) => run.head_sha !== sha)) {
       throw new GitHubError(`Checks for ${sha.slice(0, 7)} name another commit.`);
@@ -728,7 +741,7 @@ export function createGitHubSource(
         author: text(commit.author?.name) ?? 'Unknown author',
         at: commit.committer.date,
       },
-      checks: toChecks(result.check_runs, config.expectedChecks),
+      checks: toChecks(result.check_runs, rules),
     };
   }
 

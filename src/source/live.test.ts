@@ -136,4 +136,24 @@ describe('createLive', () => {
     expect(live.current().tasks).toEqual([]);
     expect(live.isRefreshing()).toBe(false);
   });
+
+  it('refuses a list of trusted checks that it cannot read, instead of using another', () => {
+    for (const change of [
+      { expectedChecks: [] },
+      { expectedChecks: [{ name: 'build', appId: '77' }] },
+      { repositories: { 'mira/office': { expectedChecks: [{ name: 'build' }] } } },
+      { repositories: { 'mira/office': {} } },
+    ]) {
+      expect(() => createLive({ ...CONFIG, ...change } as never)).toThrow(/cannot be used/);
+    }
+  });
+
+  it('judges a repository by its own list, however its name is written', async () => {
+    const rule = { name: 'build', appId: 77 };
+    const live = createLive({ ...CONFIG, repositories: { 'Mira/Office': { expectedChecks: [rule] } } });
+    live.choose('mira/office');
+    expect(live.current().requiredChecks).toEqual([rule]);
+    live.choose('mira/other');
+    expect(live.current().requiredChecks).toEqual([{ name: 'Unit tests', appId: 15368 }]);
+  });
 });

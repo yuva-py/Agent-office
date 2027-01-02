@@ -1,3 +1,5 @@
+import { checksFor, readCheckLists } from '../state/checks';
+import type { OfficeConfig } from '../state/checks';
 import type { OfficeState } from '../state/types';
 import { createGitHubSource, unreadState } from './github';
 import type { GitHubConfig, GitHubSource, RateLimit } from './github';
@@ -22,10 +24,11 @@ export interface Live {
 
 /** Live follows the picker: one source for the chosen repository, or none. */
 export function createLive(
-  config: Omit<GitHubConfig, 'owner' | 'repo'>,
+  config: Omit<GitHubConfig, 'owner' | 'repo'> & Pick<OfficeConfig, 'repositories'>,
   deps: { fetch?: typeof fetch; now?: () => Date } = {},
 ): Live {
   const now = deps.now ?? (() => new Date());
+  const lists = readCheckLists(config);
   let chosen: string | null = null;
   let source: GitHubSource | null = null;
   let requested = false;
@@ -56,8 +59,11 @@ export function createLive(
       requested = false;
       const [owner, repo] = fullName?.split('/') ?? [];
       source =
-        owner && repo
-          ? createGitHubSource({ ...config, owner, repo }, deps)
+        fullName && owner && repo
+          ? createGitHubSource(
+              { ...config, owner, repo, expectedChecks: checksFor(lists, fullName) },
+              deps,
+            )
           : null;
       return true;
     },

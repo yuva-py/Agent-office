@@ -133,7 +133,7 @@ describe('deriveOfficeView — all 4 M0b fixtures', () => {
     expect(view.readyToInspect).toHaveLength(1);
     expect(view.readyToInspect[0]?.taskId).toBe('T-005');
     expect(view.readyToInspect[0]?.nextAction).toBe(
-      'PR #19 passes on 9d3e11a. Inspect on GitHub.',
+      'PR #19 passes its required checks on 9d3e11a. Inspect on GitHub.',
     );
     expect(view.decisionsNeeded).toHaveLength(1);
     expect(view.decisionsNeeded[0]?.taskId).toBe('T-004');
@@ -339,7 +339,7 @@ describe('deriveOfficeView — distinct per-desk lines & lamps only where tests 
       'Compact or detailed empty desk? Waiting 3h.',
     );
     expect(blockedView.readyToInspect[0]?.nextAction).toBe(
-      'PR #19 passes on 9d3e11a. Inspect on GitHub.',
+      'PR #19 passes its required checks on 9d3e11a. Inspect on GitHub.',
     );
 
     // 3. Initial review stage -> Astra gets Review action, Builder gets Waiting for Astra

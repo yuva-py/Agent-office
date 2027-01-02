@@ -17,6 +17,8 @@ const ALWAYS_PROTECTED = [
   '**/AGENTS*.md',
   'tests/acceptance/**',
   'reviews/**',
+  // Says which apps the office trusts
+  '**/office.config.json',
 ];
 
 /** Files that decide what the checks do. A run file can open single ones. */

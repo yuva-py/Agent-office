@@ -65,6 +65,7 @@ describe('what start refuses', () => {
     });
     expect(asked.join('\n')).toMatch(/At most 3 build and 3 review sessions/);
     expect(asked.join('\n')).toMatch(/WITHOUT A SANDBOX/);
+    expect(asked).toContain('GitHub must report: Unit tests from GitHub Actions');
   });
 
   it('needs proven isolation', () =>

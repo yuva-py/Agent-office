@@ -8,7 +8,7 @@ const github = JSON.parse(readFileSync(join(root, 'src/source/__fixtures__/base.
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** The built office. Answers to paths that `hold` matches wait for release(). */
-function serveOffice() {
+function serveOffice(dist = join(root, 'dist')) {
   const waiting = [];
   const state = {
     hold: null,
@@ -33,7 +33,7 @@ function serveOffice() {
       if (!hit) { response.statusCode = 404; return response.end(); }
       return typeof hit.body === 'string' ? response.end(hit.body) : json(hit.body);
     }
-    const file = join(root, 'dist', pathname === '/' ? 'index.html' : pathname);
+    const file = join(dist, pathname === '/' ? 'index.html' : pathname);
     if (!existsSync(file)) { response.statusCode = 404; return response.end(); }
     response.setHeader('content-type', { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' }[extname(file)]);
     response.end(readFileSync(file));

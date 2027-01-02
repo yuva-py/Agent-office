@@ -1,4 +1,6 @@
+import { checkWarning, describeReporter, GITHUB_ACTIONS } from './checks';
 import type {
+  CheckRule,
   CheckRun,
   Desk,
   DeskId,
@@ -119,6 +121,8 @@ export interface OfficeView {
   decisionsNeeded: QueueItem[];
   waitingForAstra: QueueItem[];
   flaggedTasks: { taskId: string; reason: string }[];
+  /** What has to pass in this repository. Absent in sample data. */
+  requiredChecks?: readonly CheckRule[];
   handoff?: Handoff;
 }
 
@@ -275,6 +279,23 @@ export function evaluateChecks(checks: CheckRun[]): {
     firstUnproven: null,
     hasMissingOrSkipped: false,
   };
+}
+
+/** Whether only apps without trust reported this missing check. */
+function usedByOthers(check: CheckRun | null, checks: CheckRun[]): boolean {
+  return (
+    check?.status === 'missing' &&
+    checks.some(({ name, counts }) => name === check.name && counts === false)
+  );
+}
+
+/** With its app where the name alone could be misunderstood. */
+function nameOf(check: CheckRun, checks: CheckRun[]): string {
+  const { name, appId } = check;
+  const shared = checks.some((other) => other.name === name && other.appId !== appId);
+  return appId !== undefined && (appId !== GITHUB_ACTIONS || shared)
+    ? `${name} from ${describeReporter(check)}`
+    : name;
 }
 
 /** CHANGES applies to the head it names (or to any head if it names none). */
@@ -501,7 +522,7 @@ function evaluateTask(
     };
   }
 
-  const checkEval = evaluateChecks(task.checks);
+  const checkEval = evaluateChecks(task.checks.filter(({ counts }) => counts !== false));
   const { lampColor, lampLabel, firstFailure, firstUnproven, hasMissingOrSkipped } =
     checkEval;
 
@@ -665,7 +686,7 @@ function evaluateTask(
   // 4. Test failure — builder must act (acceptance tests are meant to fail before code exists)
   if (firstFailure && task.stage !== 'tests' && task.stage !== 'plan') {
     const shaSuffix = currentSha ? ` on ${shortSha(currentSha)}` : '';
-    const action = `${firstFailure.name} failed${shaSuffix}. Open test log.`;
+    const action = `${nameOf(firstFailure, task.checks)} failed${shaSuffix}. Open test log.`;
     return {
       task,
       actorAction: action,
@@ -950,9 +971,10 @@ function evaluateTask(
     }
     if (hasMissingOrSkipped) {
       const proof = firstUnproven
-        ? `${firstUnproven.name} is ${firstUnproven.status}`
+        ? `${nameOf(firstUnproven, task.checks)} is ${firstUnproven.status}`
         : 'No check results';
-      const action = `${proof} on ${shortSha(currentSha)}. Run required checks for PR #${task.pr.number}.`;
+      const reason = usedByOthers(firstUnproven, task.checks) ? ` ${firstUnproven?.detail}` : '';
+      const action = `${proof} on ${shortSha(currentSha)}. Run required checks for PR #${task.pr.number}.${reason}`;
       return {
         task,
         actorAction: action,
@@ -1063,7 +1085,8 @@ function evaluateTask(
     }
 
     // Everything matches -> the boss must inspect; builder desk shows waiting-for line
-    const actorAction = `PR #${task.pr.number} passes on ${shortSha(currentSha)}. Inspect on GitHub.`;
+    const warning = checkWarning(task.checks);
+    const actorAction = `PR #${task.pr.number} passes its required checks on ${shortSha(currentSha)}. Inspect on GitHub.${warning ? ` ${warning}` : ''}`;
     const ownerDeskAction = `Waiting for ${boss.name} to inspect PR #${task.pr.number}.`;
     const since = approval.latestApproved?.at ?? task.startedAt;
     return {
@@ -1354,6 +1377,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
       fixtureDescription: state.description,
       repo: state.repo,
       repoUrl: state.repoUrl,
+      requiredChecks: state.requiredChecks,
       stale: true,
       lastVerifiedUtc,
       lastVerifiedIso: lastVerifiedAt,
@@ -1753,6 +1777,7 @@ export function deriveOfficeView(state: OfficeState): OfficeView {
     fixtureDescription: state.description,
     repo: state.repo,
     repoUrl: state.repoUrl,
+    requiredChecks: state.requiredChecks,
     stale: false,
     lastVerifiedUtc,
     lastVerifiedIso: lastVerifiedAt,

@@ -601,6 +601,30 @@ button:hover {
 .check-detail {
   color: var(--text-muted);
   font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.muted + .checks-list {
+  margin-top: 0.5rem;
+}
+
+.checks-ignored {
+  margin-top: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+}
+
+.checks-ignored h4 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.check-warning {
+  display: block;
+  margin-top: 0.3rem;
+  color: var(--text-muted);
+  font-size: 0.78rem;
 }
 
 .verdict-row {

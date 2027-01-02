@@ -1,10 +1,11 @@
-import officeConfig from '../office.config.json';
+import configFile from '../office.config.json';
 import recording from './replay/demo.json';
 import { mountReplay } from './replay/replay';
 import type { ReplayController } from './replay/replay';
 import { createOfficeRoom } from './room/createOfficeGame';
 import { createLive } from './source/live';
 import { createRepoSource } from './source/repositories';
+import { readOfficeConfig } from './state/checks';
 import { FIXTURES, getFixtureById } from './state/fixtures';
 import type { DeskId, OfficeState } from './state/types';
 import { deriveOfficeView, formatUtcTime } from './state/view';
@@ -58,6 +59,7 @@ for (const fixture of FIXTURES) {
 
 // The repository chosen in the picker, read through the Worker when asked
 const LIVE_ID = 'live';
+const officeConfig = readOfficeConfig(configFile);
 const live = createLive(officeConfig);
 const liveOption = document.createElement('option');
 liveOption.value = LIVE_ID;

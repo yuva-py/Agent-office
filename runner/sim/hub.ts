@@ -2,9 +2,15 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type FakeConclusion = 'success' | 'failure' | 'skipped' | null;
-/** GitHub Actions reports it, unless another app is named. No app is `null`. */
-export type FakeCheck = FakeConclusion | { conclusion: FakeConclusion; app: string | null };
+export type FakeConclusion = 'success' | 'failure' | 'skipped' | 'neutral' | null;
+/** A slug gets its own ID. No app is `null`. */
+export type FakeApp = string | { id: unknown; slug?: string } | null;
+/** GitHub Actions reports it, unless another app is named. */
+export type FakeCheck = FakeConclusion | { conclusion: FakeConclusion; app: FakeApp; name?: unknown };
+
+const ACTIONS = 'github-actions';
+const withId = (app: FakeApp) =>
+  typeof app === 'string' ? { id: app === ACTIONS ? 15368 : 999, slug: app } : app;
 
 interface FakePr {
   branch: string;
@@ -26,6 +32,8 @@ export class FakeHub {
   readonly checks = new Map<string, Record<string, FakeCheck>>();
   /** Refs where the API still shows an older commit than Git does. */
   readonly lag = new Map<string, string>();
+  /** Results that GitHub counts but does not list. Below zero it counts too few. */
+  unlisted = 0;
   /** Set to make every API read fail. */
   offline = false;
   reads = 0;
@@ -168,18 +176,18 @@ export class FakeHub {
       case 'commits': {
         const sha = rest.split('/')[0]!;
         const runs = Object.entries(this.checks.get(sha) ?? {}).map(([name, check]) => {
-          const { conclusion, app } =
-            typeof check === 'object' && check ? check : { conclusion: check, app: 'github-actions' };
+          const { conclusion, app, name: sent = name.split('#')[0] } =
+            typeof check === 'object' && check ? check : { conclusion: check, app: ACTIONS, name: undefined };
           return {
             // A suffix allows several results under one name
-            name: name.split('#')[0],
+            name: sent,
             conclusion,
             head_sha: sha,
             status: conclusion === null ? 'in_progress' : 'completed',
-            app: app && { slug: app },
+            app: withId(app),
           };
         });
-        return { total_count: runs.length, check_runs: runs };
+        return { total_count: runs.length + this.unlisted, check_runs: runs };
       }
       default:
         return null;

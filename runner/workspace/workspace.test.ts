@@ -27,7 +27,7 @@ describe('pathIssue', () => {
 
   it('keeps reviewer files and instructions closed even if the run file opens everything', () => {
     const everything = { allowed: ['**'], allowedConfig: ['**'] };
-    for (const path of ['tests/acceptance/T-1/a.test.ts', 'reviews/x.md', '.github/workflows/a.yml', 'AGENTS.md']) {
+    for (const path of ['tests/acceptance/T-1/a.test.ts', 'reviews/x.md', '.github/workflows/a.yml', 'AGENTS.md', 'office.config.json', 'Office.Config.json']) {
       expect(pathIssue(path, everything)).toContain('protected');
     }
   });

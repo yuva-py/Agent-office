@@ -58,14 +58,16 @@ Put the digest that it prints into `KNOWN_DIGEST` in `src/replay/recording.ts`. 
 | `resume <run>` | Continues after a pause. An agent that may have been started before is started again only with `--repeat-step` |
 | `verify <run>` | Compares the reviewed commit with GitHub now. Starts no agent |
 
+A plain name in `requiredChecks` means that GitHub Actions has to report it. For another provider, name its GitHub App by ID: `{ "name": "build", "appId": 12345 }`. When another app uses the name of a required check, the log and the office page show that app's ID. Look up the app before you trust it. The office has its own list in `office.config.json`, so keep the two equal.
+
 Optional settings: `baseBranch`, `mailboxBranch`, `team`, `allowedConfig`, `maxFixes` (2), `minutes`, `allowApiKeys` (false), `maxBudgetUsd`, and `model` for each agent.
 
-GitHub allows 60 reads an hour without a token, about one look at the board. For real runs set `AGENT_OFFICE_GITHUB_TOKEN` to a fine-grained token with read-only access to this repository. Agents never receive it.
+GitHub allows 60 reads an hour without a token, about one look at the board. For real runs set `AGENT_OFFICE_GITHUB_TOKEN` to a fine-grained token with read-only access to this repository. Agents never receive it. **Private repositories:** GitHub does not let fine-grained tokens read checks there. By its documentation a classic token with `repo` can, but that token can also write, and this was not tried.
 
 ## What the results mean
 
 - **Reviewed locally**: the reviewer approved this exact commit. The report shows how to push it unchanged.
-- **Ready**: at this moment the PR has that commit, the plan and `main` are unchanged, the board still has the task with this builder, and GitHub Actions reports that the required checks pass. The protocol still needs its published verdict, and you decide.
+- **Ready**: at this moment the PR has that commit, the plan and `main` are unchanged, the board still has the task with this builder, and the trusted app reports that each required check passes. Other failing checks are only noted. The protocol still needs its published verdict, and you decide.
 - **Paused**: something is missing that can still arrive, or the board has the task on hold.
 - **Blocked**: the run cannot finish as it is, and the reason is shown.
 

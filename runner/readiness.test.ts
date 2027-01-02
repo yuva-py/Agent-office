@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { createGitHubSource } from '../src/source/github';
+import type { CheckEntry } from '../src/state/checks';
 import { deriveOfficeView } from '../src/state/view';
 import { verify } from './commands';
 import { BLOCKER, board, BRANCH, CHECK, plan, publish, reviewed, RUN, TASK, verdictFile } from './testing/office';
 import type { Scene } from './testing/office';
+import type { FakeCheck, FakeConclusion } from './sim/hub';
 
 type Change = { sequence: number } & Record<string, unknown>;
 
 /** A run that ended well, its PR, and the published approval of the same commit. */
-async function published() {
-  const s = await reviewed();
+async function published(requiredChecks: CheckEntry[] = [CHECK]) {
+  const s = await reviewed({ settings: { requiredChecks } });
   const headSha = publish(s);
   const approval = {
     sequence: 2, kind: 'code', verdict: 'APPROVED', pr: 1, headSha, baseSha: s.hub.tip('main')!,
@@ -20,10 +22,10 @@ async function published() {
 type Published = Awaited<ReturnType<typeof published>>;
 
 /** The same made-up GitHub, read by the office and by the runner. */
-async function bothSee({ hub, office }: Scene) {
+async function bothSee({ hub, office }: Scene, expectedChecks: CheckEntry[] = [CHECK]) {
   const [owner = '', repo = ''] = hub.repo.split('/');
   const source = createGitHubSource(
-    { owner, repo, mailboxBranch: 'office/mailbox', expectedChecks: [CHECK] },
+    { owner, repo, mailboxBranch: 'office/mailbox', expectedChecks },
     { fetch: hub.fetch },
   );
   const { readyToInspect } = deriveOfficeView(await source.refresh());
@@ -113,10 +115,54 @@ describe('what only the runner notices', () => {
     s.hub.commit('office/mailbox', { [`plans/${TASK}.md`]: plan('Something else.') });
     expect(await bothSee(s)).toEqual({ office: true, runner: 'blocked' });
   });
+});
 
-  it('is a required check from another app, until T-019B', async () => {
-    const { s, headSha } = await published();
-    s.hub.checks.set(headSha, { [CHECK]: { conclusion: 'success', app: 'other-app' } });
-    expect(await bothSee(s)).toEqual({ office: true, runner: 'paused' });
+describe('the office and the runner on the same check results', () => {
+  const app = (id: unknown, slug = 'some-ci') => ({ id, slug });
+  const by = (conclusion: FakeConclusion, who: unknown = 15368) =>
+    ({ conclusion, app: who === null ? null : app(who) }) as FakeCheck;
+  const second = `${CHECK}#2`;
+  const other = { name: CHECK, appId: 77 };
+
+  it.each<[string, Record<string, FakeCheck>, string, CheckEntry[]?]>([
+    ['GitHub Actions passes', { [CHECK]: 'success' }, 'ready'],
+    ['its app was renamed', { [CHECK]: by('success') }, 'ready'],
+    ['it passes twice', { [CHECK]: 'success', [second]: 'success' }, 'ready'],
+    ['another app fails the same name', { [CHECK]: 'success', [second]: by('failure', 77) }, 'ready'],
+    ['another app still runs the same name', { [CHECK]: 'success', [second]: by(null, 77) }, 'ready'],
+    ['a check that is not required fails', { [CHECK]: 'success', Lint: 'failure' }, 'ready'],
+    ['a check that is not required still runs', { [CHECK]: 'success', Lint: by(null, 77) }, 'ready'],
+    ['a check that is not required is skipped', { [CHECK]: 'success', Deploy: 'skipped' }, 'ready'],
+    ['a check that is not required is neutral', { [CHECK]: 'success', Lint: by('neutral', 77) }, 'ready'],
+    ['another app skips the same name', { [CHECK]: 'success', [second]: by('skipped', 77) }, 'ready'],
+    ['the name is a list', { [CHECK]: { conclusion: 'success', app: app(15368), name: [CHECK] } }, 'paused'],
+    ['another result has no name', { [CHECK]: 'success', Lint: { conclusion: 'success', app: app(77), name: null } }, 'paused'],
+    ['another trusted app passes', { [CHECK]: by('success', 77) }, 'ready', [other]],
+    ['both trusted apps pass', { [CHECK]: 'success', [second]: by('success', 77) }, 'ready', [CHECK, other]],
+    ['only another app passes', { [CHECK]: by('success', 77) }, 'paused'],
+    ['another app uses the slug', { [CHECK]: { conclusion: 'success', app: app(77, 'github-actions') } }, 'paused'],
+    ['the app has no ID', { [CHECK]: { conclusion: 'success', app: app(undefined, 'github-actions') } }, 'paused'],
+    ['the ID is text', { [CHECK]: by('success', '15368') }, 'paused'],
+    ['no app is named', { [CHECK]: by('success', null) }, 'paused'],
+    ['another app is trusted for it', { [CHECK]: 'success' }, 'paused', [other]],
+    ['one of two trusted apps is missing', { [CHECK]: 'success' }, 'paused', [CHECK, other]],
+    ['one of two trusted apps fails', { [CHECK]: 'success', [second]: by('failure', 77) }, 'blocked', [CHECK, other]],
+    ['GitHub Actions fails, another app passes', { [CHECK]: 'failure', [second]: by('success', 77) }, 'blocked'],
+    ['it passes and fails', { [CHECK]: 'success', [second]: 'failure' }, 'blocked'],
+    ['it passes and still runs', { [CHECK]: 'success', [second]: null }, 'paused'],
+    ['it passes and is skipped', { [CHECK]: 'success', [second]: 'skipped' }, 'paused'],
+    ['it is skipped', { [CHECK]: 'skipped' }, 'paused'],
+    ['it is neutral', { [CHECK]: 'neutral' }, 'paused'],
+    ['nothing is reported', {}, 'paused'],
+  ])('agree when %s', async (_, checks, runner, rules = [CHECK]) => {
+    const { s, headSha } = await published(rules);
+    s.hub.checks.set(headSha, checks);
+    expect(await bothSee(s, rules)).toEqual({ office: runner === 'ready', runner });
+  });
+
+  it.each([1, -1])('agree that a list with a total that is off by %i proves nothing', async (unlisted) => {
+    const { s } = await published();
+    s.hub.unlisted = unlisted;
+    expect(await bothSee(s)).toEqual({ office: false, runner: 'paused' });
   });
 });
