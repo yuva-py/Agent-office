@@ -104,6 +104,8 @@ const STAGES: readonly BoardStage[] = [
   'merged',
   'cancelled',
 ];
+/** The number of a verdict file. Leading zeros are allowed. */
+const VERDICT_FILE = /^(\d+)\.json$/;
 const VERDICTS: Record<Verdict['kind'], readonly Verdict['verdict'][]> = {
   plan: ['PLAN_OK', 'PLAN_CHANGES'],
   code: ['APPROVED', 'CHANGES'],
@@ -285,6 +287,22 @@ function parseVerdict(
     lesson: text(raw.lesson),
     note: text(raw.note),
   };
+}
+
+/**
+ * Why the order of a task's verdicts is unclear, or null. 1.json and 001.json are both
+ * number 1, and neither their times nor their places say which one counts.
+ */
+function numberingIssue(folder: string, names: string[]): string | null {
+  const byNumber = new Map<number, string[]>();
+  for (const name of names) {
+    const number = Number.parseInt(name, 10);
+    byNumber.set(number, [...(byNumber.get(number) ?? []), name]);
+  }
+  const shared = [...byNumber].find(([, same]) => same.length > 1);
+  return shared
+    ? `${folder} has ${shared[1].sort().join(', ')}, which share the verdict number ${shared[0]}`
+    : null;
 }
 
 function checkStatus(run: Json): CheckStatus {
@@ -614,7 +632,7 @@ export function createGitHubSource(
         const reviews = files.filter((entry) => entry.path.startsWith(prefix));
         const results = await Promise.all(
           reviews.map(async ({ path }) => {
-            const sequence = /^(\d+)\.json$/.exec(path.slice(prefix.length));
+            const sequence = VERDICT_FILE.exec(path.slice(prefix.length));
             const verdict = sequence
               ? parseVerdict(
                   (await readFile(path)) ?? '',
@@ -634,6 +652,9 @@ export function createGitHubSource(
             task.verdicts.push(verdict);
           }
         }
+        const names = reviews.map(({ path }) => path.slice(prefix.length));
+        task.recordIssue ??=
+          numberingIssue(prefix, names.filter((name) => VERDICT_FILE.test(name))) ?? undefined;
         task.verdicts.sort((a, b) => a.sequence - b.sequence);
       }),
     );

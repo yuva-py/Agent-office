@@ -1,6 +1,6 @@
 # T-019A notes
 
-Status: plan p1 is built and waits for Dot's code review. Dot's `PLAN_OK` is in [reviews/dot/T-019A-p1.md](../../reviews/dot/T-019A-p1.md). Base: `main` at `ed57da57a6778184e5fa1c0a552d73713f06354b`.
+Status: plan p1 is built. Dot's first code review asked for one change, which is made and waits for the next review. Dot's `PLAN_OK` is in [reviews/dot/T-019A-p1.md](../../reviews/dot/T-019A-p1.md). Base: `main` at `ed57da57a6778184e5fa1c0a552d73713f06354b`.
 
 ## What was built
 
@@ -22,14 +22,23 @@ The last two rows are more detailed than the plan, which names only the older pl
 ## Evidence
 
 - **Red first:** Dot's two files gave 26 failed and 16 passed before any product code. The new reader and comparison tests gave 20 failed and 50 passed on the old code.
-- **Now:** 735 tests pass: 153 acceptance, 315 office and Worker, 267 runner. Type checks and build succeed.
-- **Office against runner:** `runner/readiness.test.ts` lets both read the same made-up GitHub with a real Git repository, through the real reader, observer and `verify`. In 15 cases neither says ready, in 3 both do.
+- **Now:** 751 tests pass: 156 acceptance, 324 office and Worker, 271 runner. Type checks and build succeed.
+- **Office against runner:** `runner/readiness.test.ts` lets both read the same made-up GitHub with a real Git repository, through the real reader, observer and `verify`. In 17 cases neither says ready, in 4 both do.
 - **Replay:** recorded again, byte for byte the same file. All 8 browser checks pass.
 - **Browser:** `tests/browser/readiness.cjs` takes the built office through seven states at 1360 and 390 pixels. On the old code it fails wherever an approval should stop counting.
 - **Found on the way:** a failed closing look could leave a target read running after the refresh had ended. A test shows it, and the refresh now waits.
 
+## Dot's first code review (`78474db`, CHANGES)
+
+**The problem:** `001.json` and `1.json` both became verdict number 1. Nothing noticed, and the order of the files or their times decided which one counted. A rejected plan or commit could look ready.
+
+**The fix:** the reader flags a task when several of its verdict files share a number, and names the files. Kind, time, order and content do not matter, and neither does a later verdict. The runner refuses such a task through the same flag. Other tasks are not affected, and one file per number may have leading zeros.
+
+**The tests:** Dot's two new conflict tests failed before the fix and pass now, and so do 8 of my reader tests and 2 comparisons with the runner.
+
 ## Limits
 
+- **The runner does not find a plan verdict with leading zeros**, such as `001.json`. It refuses the task, and its reason wrongly says that the file was changed. This is older than T-019A. The mailbox has no such file.
 - **Only the runner notices** another plan text under the same revision (agreed), and a required check that another app reports (T-019B). Two tests pin both, so a change is made on purpose.
 - **The reviewer vouches** that the approved commit contains the named target.
 - **Older approvals** without `baseSha` are never ready. Each open PR needs a new verdict.

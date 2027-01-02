@@ -36,6 +36,10 @@ const onBoard = (change: object) => ({ s }: Published) =>
 const publishVerdict = ({ hub }: Scene, change: Change) =>
   hub.commit('office/mailbox', verdictFile(change));
 const newVerdict = (change: Change) => ({ s }: Published) => publishVerdict(s, change);
+/** The same number as an existing file, spelled 001.json instead of 1.json. */
+const secondFile = (change: Change) => ({
+  [`reviews/astra/${TASK}/00${change.sequence}.json`]: Object.values(verdictFile(change))[0]!,
+});
 const onPr = (change: object) => ({ s }: Published) => s.hub.openPr(1, BRANCH, change);
 
 describe('the office and the runner on the same repository', () => {
@@ -61,6 +65,10 @@ describe('the office and the runner on the same repository', () => {
     }, 'blocked'],
     ['the code was rejected later', (all) =>
       newVerdict({ ...all.approval, sequence: 3, verdict: 'CHANGES' })(all), 'blocked'],
+    ['two files share the number of the code verdict', ({ s, approval }) =>
+      s.hub.commit('office/mailbox', secondFile({ ...approval, verdict: 'CHANGES' })), 'blocked'],
+    ['two files share the number of the plan verdict', ({ s }) =>
+      s.hub.commit('office/mailbox', secondFile({ sequence: 1, verdict: 'PLAN_CHANGES' })), 'blocked'],
     ['the branch has another commit', ({ s }) => s.hub.commit(BRANCH, { 'src/more.txt': 'x' }), 'blocked'],
     ['the PR is a draft', onPr({ draft: true }), 'blocked'],
     ['the PR has conflicts', onPr({ mergeable: false }), 'blocked'],
@@ -76,6 +84,25 @@ describe('the office and the runner on the same repository', () => {
     const { s, approval } = await published();
     publishVerdict(s, { ...approval, baseSha: undefined });
     expect(await bothSee(s)).toEqual({ office: false, runner: 'ready' });
+  });
+});
+
+describe('one padded verdict file per number', () => {
+  const rename = ({ hub }: Scene, change: Change) =>
+    hub.commit('office/mailbox', {
+      [`reviews/astra/${TASK}/${change.sequence}.json`]: null, ...secondFile(change),
+    });
+
+  it('counts for both as a code verdict', async () => {
+    const { s, approval } = await published();
+    rename(s, approval);
+    expect(await bothSee(s)).toEqual({ office: true, runner: 'ready' });
+  });
+
+  it('is refused by the runner as a plan verdict, which looks only for 1.json', async () => {
+    const { s } = await published();
+    rename(s, { sequence: 1 });
+    expect(await bothSee(s)).toEqual({ office: true, runner: 'blocked' });
   });
 });
 

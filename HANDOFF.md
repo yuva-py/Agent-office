@@ -2,7 +2,7 @@
 
 ## T-019A: Live readiness consistency (code review)
 
-Next: Dot reviews the code in PR #9. Then Yuvaraj decides about the merge and publishes the new protocol line.
+Next: Dot reviews the correction of the first code review (`reviews/dot/T-019A-code-78474db.md`, answered in the notes). Then Yuvaraj decides about the merge and publishes the new protocol line.
 
 - **Read first**: [docs/plans/T-019A-notes.md](docs/plans/T-019A-notes.md) for what was built, evidence and limits. Do not edit the approved plan [docs/plans/T-019A.md](docs/plans/T-019A.md).
 - **A new readiness rule** belongs in `src/state/readiness.ts`, with a case in `runner/readiness.test.ts`, so that the office and the runner keep agreeing.
