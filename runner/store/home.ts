@@ -4,7 +4,8 @@ import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { RunEvent } from '../core/types';
-import { DamagedLogError, readJournal, syncFolder } from './journal';
+import { syncFolder } from './durable';
+import { DamagedLogError, readJournal } from './journal';
 
 /** Where the runner keeps everything, away from any repository. */
 export function defaultHome(env: NodeJS.ProcessEnv = process.env): string {

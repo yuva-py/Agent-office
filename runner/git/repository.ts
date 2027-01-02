@@ -98,9 +98,8 @@ export class PrivateRepository {
     };
   }
 
-  /** Current commits of remote branches. A missing branch is left out. */
-  async remoteTips(branches: readonly string[]): Promise<Map<string, string>> {
-    const refs = branches.map((branch) => `refs/heads/${branch}`);
+  /** Current commits of remote refs, by full name. A missing ref is left out. */
+  async remoteRefs(refs: readonly string[]): Promise<Map<string, string>> {
     const listing = await this.text(['ls-remote', this.remote, ...refs], {
       env: this.remoteEnv(),
     });
@@ -110,7 +109,7 @@ export class PrivateRepository {
         .filter(Boolean)
         .map((line) => line.split('\t') as [string, string])
         .filter(([, ref]) => refs.includes(ref))
-        .map(([sha, ref]) => [ref.slice('refs/heads/'.length), sha]),
+        .map(([sha, ref]) => [ref, sha]),
     );
   }
 

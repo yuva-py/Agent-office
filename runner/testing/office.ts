@@ -31,6 +31,8 @@ export const board = (change: object = {}) =>
     branch: BRANCH, pr: null, doneWhen: 'It works.', blocker: null, ...change,
   })}\n\`\`\`\n`;
 
+export const BLOCKER = { owner: 'yuvaraj', question: 'Which way?', since: '2027-01-01T00:00:00Z' };
+
 export const verdict = (change: object = {}) => ({
   task: TASK, sequence: 1, kind: 'plan', verdict: 'PLAN_OK', planRevision: 'p1',
   reviewer: 'astra', publishedBy: 'yuvaraj', at: '2027-01-01T00:00:00Z', ...change,

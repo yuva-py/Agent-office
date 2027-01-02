@@ -127,7 +127,8 @@ async function settle(
   }
   if (found.kind === 'running') return found.reason;
   if (found.kind === 'not-started') {
-    await perform(step);
+    // The task may have been cancelled or changed since, so decide again
+    journal.append({ type: 'step-not-launched', op: step.op });
     return null;
   }
   journal.append(

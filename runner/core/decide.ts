@@ -75,6 +75,11 @@ function apply(state: RunState, event: RunEvent): void {
         interrupted: event.interrupted === true,
       };
       return;
+    case 'step-not-launched':
+      closeStep(state, event.op);
+      // Time has passed, so the step needs fresh facts like any other
+      state.observation = null;
+      return;
     case 'step-abandoned':
       if (state.failed?.step.op !== event.op) {
         throw new Error('The log repeats a step that did not fail.');
@@ -225,6 +230,26 @@ function stopAfterFailure(
     : stop('blocked', `${step.op} failed: ${reason}`);
 }
 
+// A task in any other stage is not planned, already finished, or waits for a decision
+const WORKING_STAGES = ['plan', 'building', 'changes', 'review'];
+
+/** Why the board does not let this builder work on the task right now, or null. */
+export function assignmentIssue(
+  { owner, stage, blocker }: Pick<Observation, 'owner' | 'stage' | 'blocker'>,
+  { task, builder }: Pick<Job, 'task' | 'builder'>,
+): [OutcomeStatus, string] | null {
+  if (stage === 'blocked' || typeof blocker === 'string') {
+    return ['paused', `The board has ${task} on hold${blocker ? `: ${blocker}` : ''}`];
+  }
+  if (owner !== undefined && owner !== builder) {
+    return ['blocked', `The board gives ${task} to "${owner}", not "${builder}"`];
+  }
+  if (stage !== undefined && !WORKING_STAGES.includes(stage)) {
+    return ['blocked', `${task} is in the stage "${stage}" on the board`];
+  }
+  return null;
+}
+
 /** Why nothing may be launched or declared on these facts, or null. */
 function obstacleIn(
   seen: Observation,
@@ -245,6 +270,8 @@ function obstacleIn(
   if (seen.merged) return ['merged', 'The PR is already merged'];
   if (seen.cancelled) return ['cancelled', 'The task was cancelled on the board'];
   if (seen.issue) return ['blocked', seen.issue];
+  const unassigned = assignmentIssue(seen, job);
+  if (unassigned) return unassigned;
   if (seen.planRevision !== job.planRevision || seen.planBlob !== job.planBlob) {
     return ['blocked', 'The approved plan has changed. Start a new run'];
   }

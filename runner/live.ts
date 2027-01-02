@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -15,6 +15,7 @@ import type { PrivateRepository } from './git/repository';
 import type { createObserver } from './github/observer';
 import { isStillRunning, ProcessError, runProcess, tail } from './process/run';
 import type { AgentChoice, RunSettings } from './setup/runFile';
+import { syncFolder, writeDurably } from './store/durable';
 import { changesIn, collectChanges } from './workspace/folder';
 
 type AgentStep = Extract<WorkStep, { kind: 'build' | 'review' }>;
@@ -39,6 +40,11 @@ export interface LiveContext {
 
 const MINUTE = 60_000;
 const CHECK_SUMMARY = 'checks.json';
+// Written right before a launch: without it, nothing was started
+const LAUNCH = 'launch.json';
+// Written only after the program ended well with a readable answer
+const COMPLETED = 'completed.json';
+const OUTPUT = 'stdout.jsonl';
 
 /** The real work behind each step. Fake agents use exactly the same path. */
 export function createLivePorts(context: LiveContext): Ports {
@@ -74,8 +80,10 @@ export function createLivePorts(context: LiveContext): Ports {
   async function launch(
     adapter: AgentAdapter,
     choice: AgentChoice,
-    { op, prompt, schema, minutes }: { op: string; prompt: string; schema: object; minutes: number },
+    step: AgentStep,
+    { prompt, schema, minutes }: { prompt: string; schema: object; minutes: number },
   ): Promise<AgentAnswer> {
+    const { op } = step;
     const kept = evidence(op);
     const folder = workFolder(op);
     const sessionId = randomUUID();
@@ -90,8 +98,8 @@ export function createLivePorts(context: LiveContext): Ports {
       allowApiKey: settings.allowApiKeys,
     });
     await writeFile(join(kept, 'prompt.md'), prompt);
-    await writeFile(
-      join(kept, 'launch.json'),
+    writeDurably(
+      join(kept, LAUNCH),
       JSON.stringify({ adapter: adapter.id, sessionId, command: command.command, args: command.args }, null, 2),
     );
     const { exitCode, stdout, stderr } = await runProcess({
@@ -102,7 +110,7 @@ export function createLivePorts(context: LiveContext): Ports {
       input: prompt,
       timeoutMs: minutes * MINUTE,
       signal,
-      stdoutFile: join(kept, 'stdout.jsonl'),
+      stdoutFile: join(kept, OUTPUT),
       stderrFile: join(kept, 'stderr.txt'),
       processFile: join(kept, 'process.json'),
     });
@@ -118,7 +126,28 @@ export function createLivePorts(context: LiveContext): Ports {
         `${adapter.label} ended with ${exitCode === null ? 'a signal' : `exit code ${exitCode}`}${detail ? `: ${detail}` : ''}`,
       );
     }
-    return adapter.read(stdout, sessionId);
+    const answer = adapter.read(stdout, sessionId);
+    writeDurably(join(kept, COMPLETED), completion(step, sessionId, stdout));
+    return answer;
+  }
+
+  /** What proves that this very step succeeded, with this very output. */
+  function completion(step: AgentStep, sessionId: string, stdout: string): string {
+    const output = createHash('sha256').update(stdout).digest('hex');
+    return JSON.stringify({ run: context.run, step, sessionId, exitCode: 0, output }, null, 2);
+  }
+
+  /** The answer of a session that is proven to have succeeded, or null. */
+  function provenAnswer(adapter: AgentAdapter, step: AgentStep): AgentAnswer | null {
+    const read = (name: string) => readFileSync(join(evidence(step.op), name), 'utf8');
+    try {
+      const { sessionId } = JSON.parse(read(LAUNCH)) as { sessionId: string };
+      const stdout = read(OUTPUT);
+      if (read(COMPLETED) !== completion(step, sessionId, stdout)) return null;
+      return adapter.read(stdout, sessionId);
+    } catch {
+      return null;
+    }
   }
 
   /** Fresh folders for a step. What an unlaunched attempt left is removed. */
@@ -130,6 +159,8 @@ export function createLivePorts(context: LiveContext): Ports {
     await tidy(op);
     await mkdir(kept, { recursive: true, mode: 0o700 });
     await mkdir(folder, { recursive: true, mode: 0o700 });
+    syncFolder(join(context.folder, 'evidence'));
+    syncFolder(context.folder);
     return { kept, folder };
   }
 
@@ -197,8 +228,7 @@ export function createLivePorts(context: LiveContext): Ports {
       if ((await changesIn(folder, original)).length > 0) {
         throw new ProcessError('the builder’s copy does not match its commit');
       }
-      const session = await launch(context.builder, settings.builder, {
-        op: step.op,
+      const session = await launch(context.builder, settings.builder, step, {
         prompt: buildPrompt(brief, rules, settings.checks, step.feedback),
         schema: BUILD_SCHEMA,
         minutes: settings.minutes.build,
@@ -246,8 +276,7 @@ export function createLivePorts(context: LiveContext): Ports {
           2,
         ),
       );
-      const session = await launch(context.reviewer, settings.reviewer, {
-        op: step.op,
+      const session = await launch(context.reviewer, settings.reviewer, step, {
         prompt: reviewPrompt(brief, step.earlierFindings),
         schema: REVIEW_SCHEMA,
         minutes: settings.minutes.review,
@@ -257,9 +286,7 @@ export function createLivePorts(context: LiveContext): Ports {
 
     async recover(step): Promise<Recovered> {
       const kept = evidence(step.op);
-      const output = join(kept, 'stdout.jsonl');
-      // The output file is created right before the launch, never after it
-      if (!existsSync(output)) return { kind: 'not-started' };
+      if (!existsSync(join(kept, LAUNCH))) return { kind: 'not-started' };
       const processFile = join(kept, 'process.json');
       const adapter = step.kind === 'build' ? context.builder : context.reviewer;
       if (existsSync(processFile) && isStillRunning(processFile)) {
@@ -269,14 +296,10 @@ export function createLivePorts(context: LiveContext): Ports {
           reason: `${adapter.label} is still running as process ${pid}. Wait for it, or end it, then continue the run`,
         };
       }
-      let session: AgentAnswer;
-      try {
-        const { sessionId } = JSON.parse(readFileSync(join(kept, 'launch.json'), 'utf8')) as {
-          sessionId: string;
-        };
-        session = adapter.read(readFileSync(output, 'utf8'), sessionId);
-      } catch {
-        return { kind: 'unknown', reason: `${adapter.label} left no complete answer` };
+      // An answer alone proves nothing: the program may have failed after giving it
+      const session = provenAnswer(adapter, step);
+      if (!session) {
+        return { kind: 'unknown', reason: `there is no proof that ${adapter.label} succeeded` };
       }
       return { kind: 'result', result: await finishFrom(step, session) };
     },

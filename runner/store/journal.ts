@@ -12,6 +12,7 @@ import type { Journal } from '../core/cycle';
 import { replay } from '../core/decide';
 import { isObject } from '../core/read';
 import type { EventBody, RunEvent } from '../core/types';
+import { syncFolder } from './durable';
 
 const VERSION = 1;
 
@@ -110,13 +111,4 @@ export function openJournal(
     },
     close: () => closeSync(fd),
   };
-}
-
-export function syncFolder(path: string): void {
-  const fd = openSync(path, 'r');
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
 }

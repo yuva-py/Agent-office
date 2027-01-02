@@ -54,6 +54,9 @@ export function trace(events: readonly RunEvent[]): string[] {
       case 'step-failed':
         lines.push(`${at} ${event.op}: ${event.interrupted ? 'interrupted' : 'failed'}, ${event.reason}`);
         break;
+      case 'step-not-launched':
+        lines.push(`${at} ${event.op}: never began, so everything is looked at again`);
+        break;
       case 'step-abandoned':
         lines.push(`${at} ${event.op}: given up, you chose to repeat it`);
         break;

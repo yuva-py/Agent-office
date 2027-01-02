@@ -4,7 +4,7 @@ import type { AgentAdapter } from './agents/types';
 import type { Executor } from './checks/sandbox';
 import { advance } from './core/cycle';
 import type { Journal } from './core/cycle';
-import { approvedCandidate, decide, isAgentStep, replay } from './core/decide';
+import { approvedCandidate, assignmentIssue, decide, isAgentStep, replay } from './core/decide';
 import { isObject } from './core/read';
 import type { Job, Outcome, RunEvent } from './core/types';
 import { PrivateRepository } from './git/repository';
@@ -51,9 +51,6 @@ interface Details {
   reviewer: { name: string; agent: string };
 }
 
-// A task in any other stage is not planned, already finished, or waiting for a decision
-const STAGES = ['plan', 'building', 'changes', 'review'];
-
 export async function start(
   office: Office,
   runFile: string,
@@ -76,12 +73,8 @@ export async function start(
       return { status, reason: 'Nothing was started' };
     }
     if (seen.issue || !seen.planBlob) throw new RefusedError(`${seen.issue ?? 'The plan is missing'}.`);
-    if (!STAGES.includes(seen.stage)) {
-      throw new RefusedError(`${settings.task} is in the stage "${seen.stage}" on the board.`);
-    }
-    if (seen.owner !== settings.builder.id) {
-      throw new RefusedError(`The board gives ${settings.task} to "${seen.owner}", not "${settings.builder.id}".`);
-    }
+    const unassigned = assignmentIssue(seen, { task: settings.task, builder: settings.builder.id });
+    if (unassigned) throw new RefusedError(`${unassigned[1]}.`);
     const startSha = seen.headSha ?? seen.baseSha;
     if (!(await git.contains(startSha, seen.baseSha))) {
       throw new RefusedError(

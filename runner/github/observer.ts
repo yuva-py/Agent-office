@@ -1,7 +1,7 @@
 import type { CheckState, Observation } from '../core/types';
 import type { PrivateRepository } from '../git/repository';
 import { createGitHubSource } from '../../src/source/github';
-import type { Task, TeamMember } from '../../src/state/types';
+import type { CheckRun, Task, TeamMember } from '../../src/state/types';
 import { findApprovedPlan } from './plan';
 
 /** One consistent look at the board, the plan, the PR and the target branch. */
@@ -11,6 +11,7 @@ export interface Sighting extends Observation {
   branch: string;
   owner: string;
   stage: string;
+  blocker: string | null;
   mailboxSha: string;
 }
 
@@ -29,11 +30,13 @@ export interface ObserverConfig {
 }
 
 const ATTEMPTS = 2;
+// Any app with access can report a check under any name
+const CHECK_APP = 'github-actions';
 
-/** All runs of a required check must pass. Others are only worth a note. */
+/** All results of a required check must pass. Others are only worth a note. */
 function requiredState(task: Task, required: readonly string[]): CheckState {
   const states = required.map((name) => {
-    const runs = task.checks.filter((check) => check.name === name);
+    const runs = task.checks.filter((check) => check.name === name && check.app === CHECK_APP);
     for (const state of ['fail', 'pending'] as const) {
       if (runs.some(({ status }) => status === state)) return state;
     }
@@ -43,12 +46,34 @@ function requiredState(task: Task, required: readonly string[]): CheckState {
   return (['fail', 'missing', 'pending'] as const).find((state) => states.includes(state)) ?? 'pass';
 }
 
-/** A published CHANGES on this very head outweighs any review made here. */
-function objectionTo(task: Task): string | undefined {
-  const latest = task.verdicts.filter(({ kind }) => kind === 'code').at(-1);
-  return latest?.verdict === 'CHANGES' && latest.headSha === task.pr?.headSha
+/**
+ * A published CHANGES on this very PR and head outweighs any review made here.
+ * Only a later verdict on the same two can settle it.
+ */
+function objectionTo({ pr, verdicts }: Task): string | undefined {
+  const latest = verdicts
+    .filter(
+      (verdict) =>
+        verdict.kind === 'code' &&
+        verdict.pr === pr?.number &&
+        verdict.headSha?.toLowerCase() === pr?.headSha,
+    )
+    .at(-1);
+  return latest?.verdict === 'CHANGES'
     ? `The published verdict ${latest.sequence} asks for changes on this commit`
     : undefined;
+}
+
+function notesOn(checks: readonly CheckRun[], required: readonly string[]): string[] {
+  return checks.flatMap(({ name, status, app }) => {
+    if (required.includes(name)) {
+      // Without an app and a result it is only the reader's own "missing"
+      return app === CHECK_APP || (status === 'missing' && !app)
+        ? []
+        : [`${name}: ${status} from ${app ?? 'an unnamed app'} (not counted)`];
+    }
+    return status === 'pass' ? [] : [`${name}: ${status} (not required)`];
+  });
 }
 
 export function createObserver(config: ObserverConfig): { look(): Promise<Look> } {
@@ -67,9 +92,11 @@ export function createObserver(config: ObserverConfig): { look(): Promise<Look> 
 
   async function lookOnce(): Promise<Look | 'moved'> {
     // Read first and last, so everything in between belongs together
-    const before = await git.remoteTips([mailboxBranch, baseBranch]);
-    const mailboxSha = before.get(mailboxBranch);
-    const baseSha = before.get(baseBranch);
+    const mailboxRef = `refs/heads/${mailboxBranch}`;
+    const baseRef = `refs/heads/${baseBranch}`;
+    const before = await git.remoteRefs([mailboxRef, baseRef]);
+    const mailboxSha = before.get(mailboxRef);
+    const baseSha = before.get(baseRef);
     if (!mailboxSha || !baseSha) {
       return { reason: `${mailboxSha ? baseBranch : mailboxBranch} was not found` };
     }
@@ -77,6 +104,8 @@ export function createObserver(config: ObserverConfig): { look(): Promise<Look> 
     if (office.refresh.status !== 'ok') {
       return { reason: office.refresh.error ?? 'the office could not be read' };
     }
+    // The API can lag behind Git, and an old board may hide a hold
+    if (office.mailboxSha !== mailboxSha) return 'moved';
     const task = office.tasks.find(({ id }) => id === config.task);
     if (!task) return { issue: `${config.task} is not on the board` };
     if (task.recordIssue) return { issue: `The board record is not usable: ${task.recordIssue}` };
@@ -87,17 +116,21 @@ export function createObserver(config: ObserverConfig): { look(): Promise<Look> 
     if (!task.pr && headSha) await git.fetch([task.branch]);
     const plan = await findApprovedPlan(git, mailboxSha, task);
 
-    const after = await git.remoteTips([mailboxBranch, baseBranch]);
-    if (after.get(mailboxBranch) !== mailboxSha || after.get(baseBranch) !== baseSha) {
+    // Two sources for one fact: they must agree. Having the commit proves nothing
+    // here, because the runner made it.
+    const headRef = task.pr ? `refs/pull/${task.pr.number}/head` : `refs/heads/${task.branch}`;
+    const after = await git.remoteRefs([mailboxRef, baseRef, headRef]);
+    if (
+      after.get(mailboxRef) !== mailboxSha ||
+      after.get(baseRef) !== baseSha ||
+      (after.get(headRef) ?? null) !== headSha ||
+      (headSha && !(await git.has(headSha)))
+    ) {
       return 'moved';
     }
-    // Two sources for one fact: they must agree
-    if (headSha && !(await git.has(headSha))) return 'moved';
 
     const objection = objectionTo(task);
-    const notes = task.checks
-      .filter(({ name, status }) => status !== 'pass' && !config.requiredChecks.includes(name))
-      .map(({ name, status }) => `${name}: ${status} (not required)`);
+    const notes = notesOn(task.checks, config.requiredChecks);
     return {
       seen: {
         repo: config.repo,
@@ -127,6 +160,7 @@ export function createObserver(config: ObserverConfig): { look(): Promise<Look> 
         branch: task.branch,
         owner: task.owner,
         stage: task.stage,
+        blocker: task.blocker && (task.blocker.question || 'no question is named'),
         mailboxSha,
       },
     };

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { start } from './commands';
+import type { AgentAdapter } from './agents/types';
+import { resume, start } from './commands';
 import type { Office } from './commands';
 import { fakeAgent } from './sim/fakeAgent';
 import { listRuns, lockHome } from './store/home';
-import { BRANCH, board, plan, reviewed, RUN, scene, TASK, verdictFile } from './testing/office';
+import { BLOCKER, board, BRANCH, plan, reviewed, RUN, scene, TASK, verdictFile } from './testing/office';
 import type { Scene } from './testing/office';
 
 describe('what start refuses', () => {
@@ -26,6 +27,20 @@ describe('what start refuses', () => {
       s.hub.move(BRANCH, s.hub.tip('main')!);
       s.hub.commit('main', { 'README.md': 'newer' });
     }, /does not contain the newest main/],
+    ['a task on hold', (s) => s.hub.commit('office/mailbox', { 'BOARD.md': board({ blocker: BLOCKER }) }), /on hold/],
+    ['a PR head that only Git shows', (s) => {
+      const older = s.hub.commit('main', { 'README.md': 'newer' });
+      s.hub.move(BRANCH, older);
+      s.hub.openPr(1, BRANCH);
+      s.hub.commit(BRANCH, { 'src/other.txt': 'x' });
+      s.hub.commit('office/mailbox', { 'BOARD.md': board({ pr: 1 }) });
+      s.hub.lag.set('refs/pull/1/head', older);
+    }, /kept changing/],
+    ['a branch that only Git shows', (s) => {
+      s.hub.move(BRANCH, s.hub.tip('main')!);
+      s.hub.commit(BRANCH, { 'src/other.txt': 'x' });
+      s.hub.lag.set(`refs/heads/${BRANCH}`, s.hub.tip('main')!);
+    }, /kept changing/],
     ['an unreachable GitHub', (s) => { s.hub.offline = true; }, /could not be verified/],
   ])('refuses %s', async (_, change, reason) => {
     const s = scene();
@@ -76,5 +91,51 @@ describe('what start refuses', () => {
     expect(s.launches('builder')).toBe(2);
     await start(s.office, s.runFile, { newRun: true });
     expect(listRuns(s.office.home).map(({ id }) => id)).toEqual([RUN, `${TASK}-run-2`]);
+  });
+});
+
+describe('changes between the confirmation and the first launch', () => {
+  it.each<[string, (s: Scene) => void, string]>([
+    ['a hold', (s) => s.hub.commit('office/mailbox', { 'BOARD.md': board({ stage: 'blocked', blocker: BLOCKER }) }), 'paused'],
+    ['another builder', (s) => s.hub.commit('office/mailbox', { 'BOARD.md': board({ owner: 'second-builder' }) }), 'blocked'],
+    ['a new commit that only Git shows', (s) => {
+      s.hub.move(BRANCH, s.hub.tip('main')!);
+      s.hub.commit(BRANCH, { 'src/other.txt': 'x' });
+      s.hub.lag.set(`refs/heads/${BRANCH}`, s.hub.tip('main')!);
+    }, 'paused'],
+  ])('launches nothing after %s', async (_, change, status) => {
+    const s = scene();
+    const confirm = async () => {
+      change(s);
+      return true;
+    };
+    expect((await start({ ...s.office, confirm }, s.runFile)).status).toBe(status);
+    expect(s.launches('builder') + s.launches('reviewer')).toBe(0);
+  });
+
+  it('continues after a hold is lifted', async () => {
+    const s = scene();
+    const put = (change: object) => s.hub.commit('office/mailbox', { 'BOARD.md': board(change) });
+    const confirm = async () => {
+      put({ stage: 'blocked', blocker: BLOCKER });
+      return true;
+    };
+    await start({ ...s.office, confirm }, s.runFile);
+    put({});
+    expect((await resume(s.office, RUN)).status).toBe('reviewed-locally');
+  });
+
+  it('spends no review when the task is put on hold during the build', async () => {
+    const s = scene();
+    const [builder, reviewer] = s.office.adapters as [AgentAdapter, AgentAdapter];
+    const holding: AgentAdapter = {
+      ...builder,
+      command: (launch) => {
+        s.hub.commit('office/mailbox', { 'BOARD.md': board({ blocker: BLOCKER }) });
+        return builder.command(launch);
+      },
+    };
+    expect((await start({ ...s.office, adapters: [holding, reviewer] }, s.runFile)).status).toBe('paused');
+    expect([s.launches('builder'), s.launches('reviewer')]).toEqual([1, 0]);
   });
 });

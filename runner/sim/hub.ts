@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type FakeCheck = 'success' | 'failure' | 'skipped' | null;
+export type FakeConclusion = 'success' | 'failure' | 'skipped' | null;
+/** GitHub Actions reports it, unless another app is named. No app is `null`. */
+export type FakeCheck = FakeConclusion | { conclusion: FakeConclusion; app: string | null };
 
 interface FakePr {
   branch: string;
@@ -22,6 +24,8 @@ export class FakeHub {
   readonly prs = new Map<number, FakePr>();
   /** Results per commit and check name. `null` is still running. */
   readonly checks = new Map<string, Record<string, FakeCheck>>();
+  /** Refs where the API still shows an older commit than Git does. */
+  readonly lag = new Map<string, string>();
   /** Set to make every API read fail. */
   offline = false;
   reads = 0;
@@ -122,7 +126,8 @@ export class FakeHub {
     const [, kind, rest = ''] = /^\/(git\/ref\/heads|git\/trees|git\/blobs|git\/commits|pulls|commits)\/(.+)$/.exec(path) ?? [];
     switch (kind) {
       case 'git/ref/heads': {
-        const sha = this.tip(decodeURIComponent(rest));
+        const branch = decodeURIComponent(rest);
+        const sha = this.lag.get(`refs/heads/${branch}`) ?? this.tip(branch);
         return sha && { object: { sha } };
       }
       case 'git/trees':
@@ -145,9 +150,10 @@ export class FakeHub {
       }
       case 'pulls': {
         const pr = this.prs.get(Number(rest));
+        const ref = `refs/pull/${rest}/head`;
         return (
           pr && {
-            head: { sha: this.git(['rev-parse', `refs/pull/${rest}/head`]), ref: pr.branch },
+            head: { sha: this.lag.get(ref) ?? this.git(['rev-parse', ref]), ref: pr.branch },
             base: { ref: pr.base },
             state: pr.open ? 'open' : 'closed',
             merged: pr.merged,
@@ -158,9 +164,18 @@ export class FakeHub {
       }
       case 'commits': {
         const sha = rest.split('/')[0]!;
-        const runs = Object.entries(this.checks.get(sha) ?? {}).map(([name, conclusion]) => ({
-          name, conclusion, head_sha: sha, status: conclusion === null ? 'in_progress' : 'completed',
-        }));
+        const runs = Object.entries(this.checks.get(sha) ?? {}).map(([name, check]) => {
+          const { conclusion, app } =
+            typeof check === 'object' && check ? check : { conclusion: check, app: 'github-actions' };
+          return {
+            // A suffix allows several results under one name
+            name: name.split('#')[0],
+            conclusion,
+            head_sha: sha,
+            status: conclusion === null ? 'in_progress' : 'completed',
+            app: app && { slug: app },
+          };
+        });
         return { total_count: runs.length, check_runs: runs };
       }
       default:

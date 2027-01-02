@@ -37,6 +37,11 @@ export interface Observation {
   mergeable: boolean | null;
   checks: CheckState;
   cancelled?: boolean;
+  /** Who works on the task and where it stands, from the board. */
+  owner?: string;
+  stage?: string;
+  /** What the task waits for. Any blocker is a hold. */
+  blocker?: string | null;
   /** Why `verified` is false. */
   reason?: string;
   /** A definite problem, such as a changed plan. Waiting does not help. */
@@ -130,6 +135,8 @@ export type EventBody =
       /** It is unknown how far the step got. */
       interrupted?: boolean;
     }
+  /** Proven: the log names an agent step that never began. It is decided anew. */
+  | { type: 'step-not-launched'; op: string }
   /** Yuvaraj chose to run an agent step again. */
   | { type: 'step-abandoned'; op: string }
   /** A later command picked the run up. Old observations no longer count. */

@@ -55,8 +55,8 @@ GitHub allows 60 reads an hour without a token, about one look at the board. For
 ## What the results mean
 
 - **Reviewed locally**: the reviewer approved this exact commit. The report shows how to push it unchanged.
-- **Ready**: at this moment the PR has that commit, the plan and `main` are unchanged and the required checks pass. The protocol still needs its published verdict, and you decide.
-- **Paused**: something is missing that can still arrive.
+- **Ready**: at this moment the PR has that commit, the plan and `main` are unchanged, the board still has the task with this builder, and GitHub Actions reports that the required checks pass. The protocol still needs its published verdict, and you decide.
+- **Paused**: something is missing that can still arrive, or the board has the task on hold.
 - **Blocked**: the run cannot finish as it is, and the reason is shown.
 
 If `main` moves, merge it into the branch yourself and use `start --new-run --review-first`.

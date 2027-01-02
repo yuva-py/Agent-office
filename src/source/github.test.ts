@@ -170,6 +170,18 @@ describe('GitHub source — one consistent snapshot', () => {
     },
   );
 
+  it('says which app reported a check and which mailbox commit was read', async () => {
+    const path = `/commits/${HEAD_A}/check-runs?per_page=100`;
+    const body = structuredClone(((base as Responses)[path] as Recorded).body) as {
+      check_runs: { app?: unknown }[];
+    };
+    body.check_runs[0]!.app = { slug: 'github-actions' };
+    body.check_runs[1]!.app = undefined;
+    const state = await setup({ [path]: { body } }).source.refresh();
+    expect(state.tasks[0]!.checks.map(({ app }) => app)).toEqual(['github-actions', undefined]);
+    expect(state.mailboxSha).toMatch(/^[0-9a-f]{40}$/);
+  });
+
   it('discards the first attempt when the head moves, and never mixes two heads', async () => {
     const { source, calls } = setup(headMovesOnce);
     const state = await source.refresh();

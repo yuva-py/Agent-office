@@ -1,18 +1,20 @@
 # HANDOFF — Agent Office
 
-## T-017: First local review runner (code review stage)
+## T-017: First local review runner (second code review)
 
-Next: Dot reviews the code on PR #7. After that, Yuvaraj runs `doctor` in WSL and decides on a first real run.
+Next: Dot reviews the corrections on PR #7. The first review is `reviews/dot/T-017-code-4017c7f.md`, and the answers are in the notes under "Dot's first code review". After that, Yuvaraj runs `doctor` in WSL and decides on a first real run.
 
 - **Read first**: [runner/README.md](runner/README.md) for use and structure, then "What was built" in [docs/plans/T-017-notes.md](docs/plans/T-017-notes.md) for evidence and limits. The approved plan is [docs/plans/T-017.md](docs/plans/T-017.md). Do not edit it, its exact bytes were approved.
-- **Branch**: `claude/busy-feynman-ihnw0n`, PR #7, with Dot's branch merged at `f2e7a26`.
+- **Branch**: `claude/busy-feynman-ihnw0n`, PR #7, with Dot's branch merged at `913804e`.
 - **The one decision function** is `runner/core/decide.ts`. It reads only the log. A new rule belongs there, with its fact added to `Observation`.
 - **Nothing trusts an agent**: paths are checked after every build, the runner states what was reviewed, and results are parsed strictly in `runner/core/read.ts`.
+- **Git and GitHub's API must agree** on the board, the base and the head before anything counts (`runner/github/observer.ts`).
+- **Recovery needs proof**: `launch.json` means it may have started, `completed.json` means it succeeded. Anything else pauses.
 - **A new agent program** is one file in `runner/agents/` plus probes in `runner/setup/doctor.ts`. Without probes it cannot run.
 - **Never pass `--sandbox` to Codex**: it silently replaces the stricter profile, and other folders become readable.
 - **Decided by Yuvaraj**: the reviewer ID `astra` now belongs to Dot and old reviews stay Astra's; `main` gets protected; WSL is the first platform.
 - **Waiting for Yuvaraj**: the mailbox entries and the rules for `main`, both written out in the notes.
-- **Verified**: 499 tests pass (111 acceptance, 388 unit), with all type checks, the build, the demo and `doctor` with the real programs and scripted replies.
+- **Verified**: 553 tests pass (111 acceptance, 442 unit), with all type checks, the build, the demo and `doctor` with the real programs and scripted replies.
 - **Not verified**: no model was called, and nothing has run on WSL yet.
 
 ---
