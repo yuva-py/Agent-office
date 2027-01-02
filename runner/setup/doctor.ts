@@ -71,6 +71,9 @@ async function listen(): Promise<{ port: number; reached: () => boolean; close: 
   let reached = false;
   const server = createServer((socket) => {
     reached = true;
+    socket.on('error', () => {
+      // A caller that hangs up is no trouble. That it got here is what counts
+    });
     socket.end(SECRET);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -113,11 +116,11 @@ export async function probeSandbox(home: string, executor: Executor): Promise<Pr
   try {
     const dependencies = join(place.root, 'dependencies');
     await mkdir(join(dependencies, 'pkg'), { recursive: true });
-    const start = async (command: string[], name: string, timeoutMs: number) => {
+    const start = async (command: string[], name: string, timeoutMs: number, shared: string | null) => {
       const scratch = join(place.scratch, name);
       await mkdir(scratch);
       return runProcess({
-        ...(await executor.wrap(command, { folder: place.work, dependencies, scratch })),
+        ...(await executor.wrap(command, { folder: place.work, dependencies: shared, scratch })),
         timeoutMs,
         stdoutFile: join(scratch, 'out'),
         stderrFile: join(scratch, 'err'),
@@ -130,15 +133,19 @@ export async function probeSandbox(home: string, executor: Executor): Promise<Pr
       ],
       'escapes',
       PROBE_TIMEOUT_MS,
+      dependencies,
     );
     if (exitCode !== 0) {
       return [{ name: 'the sandbox starts', ok: false, detail: tail(stderr, 300) }];
     }
     const got = JSON.parse(stdout) as Record<string, boolean>;
     const mark = `30.${process.pid}`;
-    const stopped = await start(['sh', '-c', `setsid sleep ${mark} & sleep ${mark}`], 'timeout', 1_000).then(
+    const stopped = await start(
+      ['sh', '-c', `setsid sleep ${mark} & sleep ${mark}`], 'timeout', 1_000, null,
+    ).then(
       () => false,
-      () => true,
+      // Any other failure would mean that there was nothing to stop
+      (error: Error) => error.message.includes('took longer'),
     );
     return [
       { name: 'the sandbox starts', ok: true },
