@@ -1,8 +1,19 @@
 # HANDOFF — Agent Office
 
-## T-008: Support any roster and reviewer
+## T-017: First local review runner (plan stage)
 
-Branch `task/T-008-roster`, built from plan p1 after Astra's PLAN OK. Next: Astra reviews the PR head, Yuvaraj decides on the merge.
+Next: Dot gives a verdict on plan p1 in [docs/plans/T-017.md](docs/plans/T-017.md). No runner code exists until then.
+
+- **Branch**: `claude/busy-feynman-ihnw0n`, started from Dot's handoff commit `60aca8d`. The brief is `reviews/dot/runner-pilot.md`.
+- **Red on purpose**: the 21 cases in `tests/acceptance/T-017/` fail because `runner/acceptance.ts` is missing. The other 287 tests, both type checks and the build pass.
+- **Waiting for Yuvaraj**: whether Dot replaces Astra as reviewer of record, protection for `main`, and the operating system for the live trial.
+- **Not verified**: no model was called, and the Claude and Codex pair has not run together.
+
+---
+
+## Earlier: T-008 (Support any roster and reviewer)
+
+Merged in PR #6.
 
 - **Team**: `GitHubConfig.team` is an optional list of `{ id, name, role }`, passed through `createLive` and kept in memory. `src/state/team.ts` holds the rules: unique lowercase IDs, exactly one reviewer, exactly one boss, any number of builders. A team that breaks them leaves Live unverified with the reason, and nothing is read.
 - **No team set** means the pilot team: `builder`, `second-builder`, `astra` and `yuvaraj`. The app sets none yet, so it looks the same as before. The screen for it is T-011, saving it is T-012.
