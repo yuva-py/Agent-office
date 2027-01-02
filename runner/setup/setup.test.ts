@@ -38,6 +38,10 @@ describe('the run file', () => {
     ['a path that leaves the repository', { allowedPaths: ['../x'] }, /plain path/],
     ['no check', { checks: [] }, /checks/],
     ['no required check', { requiredChecks: [] }, /requiredChecks/],
+    ['a provider without an ID', { requiredChecks: [{ name: 'build' }] }, /requiredChecks/],
+    ['a provider by its slug', { requiredChecks: [{ name: 'build', appId: 'some-ci' }] }, /requiredChecks/],
+    ['an unknown key for a provider', { requiredChecks: [{ name: 'build', appId: 77, app: 'x' }] }, /requiredChecks/],
+    ['the same rule twice', { requiredChecks: ['build', { name: 'build', appId: 15368 }] }, /requiredChecks/],
     ['a branch that is an option', { baseBranch: '--upload-pack=x' }, /baseBranch/],
     ['another repository form', { repo: 'https://x/a/b' }, /owner\/name/],
     ['a reviewer that is not on the team', { reviewer: { ...file.reviewer, id: 'dot' } }, /not the reviewer/],
@@ -46,6 +50,16 @@ describe('the run file', () => {
     ['a key as text', { allowApiKeys: 'no' }, /allowApiKeys/],
   ])('refuses %s', (_, change, reason) => {
     expect(() => read(change)).toThrow(reason);
+  });
+
+  it('accepts another provider by its ID', () => {
+    const requiredChecks = ['Unit tests', { name: 'build', appId: 77 }];
+    expect(read({ requiredChecks }).requiredChecks).toEqual(requiredChecks);
+  });
+
+  it('keeps the digest of a file from before providers could be named', () => {
+    // Runs are bound to it. This value was made by the runner of T-019A
+    expect(settingsDigest(read())).toBe('3297013dc1a203418d080e43778574390b03cc7e511f36cb377efb4618d6aedc');
   });
 
   it('has a digest that ignores order and notices every change', () => {

@@ -1,4 +1,4 @@
-// Drives the built office through approvals that stop counting. Not part of CI, like replay.cjs.
+// Drives the built office through approvals and check results that do not count. Not part of CI, like replay.cjs.
 //   npm run build
 //   node tests/browser/readiness.cjs [folder for screenshots]
 const assert = require('node:assert/strict');
@@ -22,14 +22,29 @@ const reviewed = github[MAIN].body.object.sha;
 const moved = { [MAIN]: { body: { object: { sha: `${reviewed.slice(0, 7)}${'e'.repeat(33)}` } } } };
 const hold = { owner: 'yuvaraj', question: 'Ship this today?', since: '2026-12-29T09:00:00Z' };
 
+const CHECKS = Object.keys(github).find((path) => path.endsWith('/check-runs?per_page=100'));
+const results = (edit) => {
+  const body = structuredClone(github[CHECKS].body);
+  edit(body.check_runs);
+  return { [CHECKS]: { body: { ...body, total_count: body.check_runs.length } } };
+};
+const other = { id: 77, slug: 'some-ci' };
+const optionalFails = results((runs) => runs.push(
+  { ...runs[0], name: 'Lint', conclusion: 'failure', output: { title: '2 problems' } },
+  { ...runs[0], conclusion: 'failure', output: { title: '1 failed' }, app: other },
+));
+const wrongApp = results((runs) => { runs[0].app = { ...other, slug: 'github-actions' }; });
+
 /** What changes on GitHub, who acts then, and what the page says. */
 const STEPS = [
-  ['ready', {}, 'Yuvaraj', 'PR #18 passes on 7aa31c2. Inspect on GitHub.', 1],
+  ['ready', {}, 'Yuvaraj', 'PR #18 passes its required checks on 7aa31c2. Inspect on GitHub.', 1],
   ['target-moved', moved, 'Builder', 'Merge main into task/T-004-last-commit and push for a new review.', 0],
   ['target-not-recorded', change(`${BLOB}b4`, `"baseSha": "${reviewed}", `, ''), 'Astra', 'names no target commit, so its base is unknown', 0],
   ['plan-revised', change(`${BLOB}b0`, '"planRevision": "p1"', '"planRevision": "p2"'), 'Astra', 'Review plan (p2) for T-004.', 0],
   ['on-hold', change(`${BLOB}b0`, '"blocker": null', `"blocker": ${JSON.stringify(hold)}`), 'Yuvaraj', 'Ship this today?', 0],
   ['hold-without-known-owner', change(`${BLOB}b0`, '"blocker": null', `"blocker": ${JSON.stringify({ ...hold, owner: 'zoe' })}`), 'Yuvaraj', 'zoe (not on the team): Ship this today?', 0],
+  ['optional-failure', optionalFails, 'Yuvaraj', 'Not counted: Lint failed (not required), Unit tests failed (some-ci (app 77) is not trusted for it).', 1],
+  ['wrong-app', wrongApp, 'Builder', 'github-actions (app 77) reported Unit tests, but is not trusted for it.', 0],
   ['ready-again', {}, 'Yuvaraj', 'Approved on 7aa31c2 for main at 062dfd1 by Astra', 1],
 ];
 
@@ -46,7 +61,7 @@ const STEPS = [
       for (const [name, answers, next, line, ready] of STEPS) {
         try {
           // A mailbox file never changes under its SHA, so every state is a new mailbox
-          const sha = String(STEPS.findIndex(([step]) => step === name) + 1).repeat(40);
+          const sha = (STEPS.findIndex(([step]) => step === name) + 1).toString(16).repeat(40);
           const files = Object.entries(answers).filter(([path]) => path.startsWith(BLOB));
           const treePath = Object.keys(github).find((path) => path.startsWith('/git/trees/'));
           const tree = structuredClone(github[treePath].body);
@@ -74,13 +89,16 @@ const STEPS = [
           const row = await page.locator('#text-view-body tr').first().innerText();
           assert.ok(row.includes(next), `${next} acts: ${row}`);
           assert.ok(text.includes('7aa31c2'), 'the approval stays visible');
+          assert.ok(text.includes('Required in this repository: Unit tests from GitHub Actions, Acceptance tests from GitHub Actions.'), 'the rules are shown');
+          const ignored = page.locator('#detail-panel .checks-ignored');
+          assert.equal(await ignored.count(), ['optional-failure', 'wrong-app'].includes(name) ? 1 : 0, 'other results are apart');
           const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
           // At 390px the page is already 26px too wide without any of this. It must not get wider
           widest ??= overflow;
           assert.ok(overflow <= widest, `the text makes the page wider: ${overflow}px, not ${widest}px`);
           if (out) {
             await pause(900);
-            await page.screenshot({ path: join(out, `${width}-${name}.png`), fullPage: width < 500 });
+            await page.screenshot({ path: join(out, `${width}-${name}.png`), fullPage: true });
           }
           console.log(`ok    ${width}px ${name}`);
         } catch (error) {

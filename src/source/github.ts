@@ -1,5 +1,6 @@
 import type {
   BoardStage,
+  CheckRule,
   CheckRun,
   CheckStatus,
   CommitInfo,
@@ -18,13 +19,16 @@ import {
   PILOT_TEAM,
   teamIssue,
 } from '../state/team';
+import { judgeChecks, readCheckEntries, toRules } from '../state/checks';
+import type { CheckEntry } from '../state/checks';
 import { formatUtcTime } from '../state/view';
 
 export interface GitHubConfig {
   owner: string;
   repo: string;
   mailboxBranch: string;
-  expectedChecks: string[];
+  /** The checks that have to pass, each from the one app that is trusted for it. */
+  expectedChecks: CheckEntry[];
   /** Who works here. The pilot team when omitted. */
   team?: readonly TeamMember[];
 }
@@ -322,34 +326,24 @@ function checkStatus(run: Json): CheckStatus {
   }
 }
 
-function toChecks(runs: Json[], expected: string[]): CheckRun[] {
-  const reported = runs.map((run): CheckRun => {
+function toChecks(runs: Json[], rules: readonly CheckRule[]): CheckRun[] {
+  const results = runs.map((run): CheckRun => {
     const status = checkStatus(run);
     const output = isObject(run.output) ? text(run.output.title) : undefined;
+    const app = isObject(run.app) ? run.app : {};
     return {
       name: String(run.name),
       status,
       url: text(run.html_url),
       detail: output ?? (status === 'pass' ? undefined : text(run.conclusion)),
-      app: isObject(run.app) ? text(run.app.slug) : undefined,
+      app: text(app.slug),
+      appId: Number.isSafeInteger(app.id) ? (app.id as number) : undefined,
     };
   });
-  const missing = expected
-    .filter((name) => !reported.some((check) => check.name === name))
-    .map(
-      (name): CheckRun => ({
-        name,
-        status: 'missing',
-        detail: 'No result for this head',
-      }),
-    );
-  // A skipped check that nobody expects (say, a deploy job) should not hold a PR back.
-  return [
-    ...reported.filter(
-      (check) => check.status !== 'skipped' || expected.includes(check.name),
-    ),
-    ...missing,
-  ];
+  // A skipped check that nobody expects (say, a deploy job) says nothing
+  return judgeChecks(results, rules).filter(
+    ({ name, status }) => status !== 'skipped' || rules.some((rule) => rule.name === name),
+  );
 }
 
 /** Everything about a head that must stay put; mergeability is computed lazily by GitHub. */
@@ -445,6 +439,7 @@ export function createGitHubSource(
   const doFetch = deps.fetch ?? ((url, init) => fetch(url, init));
   const now = deps.now ?? (() => new Date());
   const slug = `${config.owner}/${config.repo}`;
+  const rules = toRules(readCheckEntries(config.expectedChecks));
   const repoUrl = `https://github.com/${slug}`;
   const { team } = config;
   const badTeam = team ? teamIssue(team) : null;
@@ -459,7 +454,10 @@ export function createGitHubSource(
   // Blobs and commits are addressed by SHA and never change, so re-reading them wastes quota.
   let immutable = new Map<string, unknown>();
 
-  let state = unreadState(slug, now().toISOString(), 'Not refreshed yet.', team);
+  let state: OfficeState = {
+    ...unreadState(slug, now().toISOString(), 'Not refreshed yet.', team),
+    requiredChecks: rules,
+  };
   const { description } = state;
 
   const rateLimitError = () =>
@@ -715,7 +713,13 @@ export function createGitHubSource(
         check_runs: Json[];
       }>,
     ]);
-    if (result.total_count > result.check_runs.length) {
+    // GitHub sends at most 100 results and says how many there are
+    if (
+      !Array.isArray(result.check_runs) ||
+      !Number.isSafeInteger(result.total_count) ||
+      result.total_count < 0 ||
+      result.total_count > result.check_runs.length
+    ) {
       throw new GitHubError(`The check list for ${sha.slice(0, 7)} is incomplete.`);
     }
     if (result.check_runs.some((run) => run.head_sha !== sha)) {
@@ -728,7 +732,7 @@ export function createGitHubSource(
         author: text(commit.author?.name) ?? 'Unknown author',
         at: commit.committer.date,
       },
-      checks: toChecks(result.check_runs, config.expectedChecks),
+      checks: toChecks(result.check_runs, rules),
     };
   }
 

@@ -13,6 +13,7 @@ import { createLivePorts } from './live';
 import { publishSteps, summary } from './report';
 import { readRunFile, settingsDigest } from './setup/runFile';
 import type { RunSettings } from './setup/runFile';
+import { describeRule, toRules } from '../src/state/checks';
 import { createRunFolder, listRuns, lockHome, places } from './store/home';
 import { openJournal } from './store/journal';
 
@@ -355,6 +356,7 @@ async function askFirst(
     settings.maxBudgetUsd
       ? `Spending cap per session: $${settings.maxBudgetUsd}, only for agents that support one`
       : 'No spending cap is set',
+    `GitHub must report: ${toRules(settings.requiredChecks).map(describeRule).join(', ')}`,
     office.executor.isolated
       ? 'Checks run in a sandbox'
       : 'CHECKS RUN WITHOUT A SANDBOX, with everything your user can reach',

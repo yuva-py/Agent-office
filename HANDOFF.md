@@ -1,14 +1,24 @@
 # HANDOFF — Agent Office
 
-## T-019A: Live readiness consistency (code review)
+## T-019B: Trusted check sources (code review)
 
-Next: Dot reviews the correction of the first code review (`reviews/dot/T-019A-code-78474db.md`, answered in the notes). Then Yuvaraj decides about the merge and publishes the new protocol line.
+Next: Dot reviews the code. Then Yuvaraj decides about the merge.
 
-- **Read first**: [docs/plans/T-019A-notes.md](docs/plans/T-019A-notes.md) for what was built, evidence and limits. Do not edit the approved plan [docs/plans/T-019A.md](docs/plans/T-019A.md).
-- **A new readiness rule** belongs in `src/state/readiness.ts`, with a case in `runner/readiness.test.ts`, so that the office and the runner keep agreeing.
+- **Read first**: [docs/plans/T-019B-notes.md](docs/plans/T-019B-notes.md) for what was built, evidence, limits and the preparation of the first real run. Do not edit the approved plan [docs/plans/T-019B.md](docs/plans/T-019B.md).
+- **Trust an app** by its numeric ID, never by its name or slug: in `office.config.json` for the office, in the run file for the runner. A plain check name means GitHub Actions.
+- **A new rule about checks** belongs in `src/state/checks.ts`, with a case in `runner/readiness.test.ts`.
+- **First real run**: not started, and only Yuvaraj decides. The proposed task is [the padded plan file](docs/plans/follow-up-padded-plan-file.md).
+- **In parallel**: Antigravity Carbon works on T-018B, the rendering of the room.
+
+---
+
+## Earlier: T-019A (Live readiness consistency)
+
+Merged in PR #9. Evidence and limits are in [docs/plans/T-019A-notes.md](docs/plans/T-019A-notes.md).
+
+- **A new readiness rule** belongs in `src/state/readiness.ts`, with a case in `runner/readiness.test.ts`.
 - **A code verdict needs `baseSha`**, the full commit of the target branch it covers. Without it a PR is never ready.
 - **After every merge to `main`** all other open PRs take in `main` and get a new review.
-- **Next task**: T-019B, which app may report a required check. T-009 (layout) is Antigravity's.
 
 ---
 
@@ -74,7 +84,7 @@ Merged in PR #5.
 - **Answers**: only the body, the quota and `retry-after` are passed on. Files are sent as `text/plain` with `nosniff`, so a file from a repository cannot run as a page here. Any rate limit gives 429, also during the access check.
 - **Live** (`src/source/live.ts`) has one source for the chosen repository. Switching drops the old one, and its late answers are ignored. Without a choice nothing is read.
 - **Lost access**: any 401 or 403 removes the tasks and cached files from memory at once. Reads run side by side, so a failed refresh waits for every open answer, and a denial outweighs other failures whichever came first.
-- **No anonymous reads are left.** `owner` and `repo` are gone from `office.config.json`. `mailboxBranch` and `expectedChecks` apply to every repository until T-012.
+- **No anonymous reads are left.** `owner` and `repo` are gone from `office.config.json`. `mailboxBranch` applies to every repository until T-012, and `expectedChecks` to every one without its own list (T-019B).
 - **`src/office.ts` holds its own `document` and `window`**: Astra's picker test removes the fake page while the last answer is still being drawn.
 - **Verified**: 245 tests pass (48 acceptance, 197 unit), and both strict type checks, the build and a deploy dry run succeed. The built page was driven in Chromium with a stand-in for the Worker.
 - **Not verified yet**: Live with the real GitHub through the deployed Worker.

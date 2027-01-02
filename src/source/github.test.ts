@@ -83,7 +83,7 @@ describe('GitHub source — one consistent snapshot', () => {
     expect(office.stale).toBe(false);
     expect(office.lastVerifiedUtc).toBe('10:42 UTC');
     expect(office.readyToInspect.map((i) => i.nextAction)).toEqual([
-      'PR #18 passes on 7aa31c2. Inspect on GitHub.',
+      'PR #18 passes its required checks on 7aa31c2. Inspect on GitHub.',
     ]);
     expect(office.fixtureDescription).toContain('T-004 ready for review');
     expect(office.desksById['builder']!.task?.latestCommit?.at).toBe(
@@ -175,10 +175,13 @@ describe('GitHub source — one consistent snapshot', () => {
     const body = structuredClone(((base as Responses)[path] as Recorded).body) as {
       check_runs: { app?: unknown }[];
     };
-    body.check_runs[0]!.app = { slug: 'github-actions' };
     body.check_runs[1]!.app = undefined;
     const state = await setup({ [path]: { body } }).source.refresh();
-    expect(state.tasks[0]!.checks.map(({ app }) => app)).toEqual(['github-actions', undefined]);
+    expect(state.tasks[0]!.checks.map(({ app, appId, counts }) => [app, appId, counts])).toEqual([
+      ['github-actions', 15368, true],
+      [undefined, undefined, false],
+      [undefined, 15368, true],
+    ]);
     expect(state.mailboxSha).toMatch(/^[0-9a-f]{40}$/);
   });
 
@@ -624,5 +627,73 @@ describe('GitHub source — verdict numbers', () => {
     // As text, 10 comes before 9
     const ten: Files = [['1', PLAN_OK], ['10', APPROVED], ['9', { ...APPROVED, verdict: 'CHANGES' }]];
     expect(await read(ten)).toEqual({ ready: ['T-004', 'T-9'], flagged: [] });
+  });
+});
+
+describe('GitHub source — which check results count', () => {
+  const PATH = `/commits/${HEAD_A}/check-runs?per_page=100`;
+  const ACTIONS = { id: 15368, slug: 'github-actions' };
+  const run = (name: string, change: object = {}) => ({
+    name, status: 'completed', conclusion: 'success', head_sha: HEAD_A, app: ACTIONS, ...change,
+  });
+  const required = [run('Unit tests'), run('Acceptance tests')];
+  const answer = (runs: object[], change: object = {}) =>
+    ({ [PATH]: { body: { total_count: runs.length, check_runs: runs, ...change } } });
+  const read = async (runs: object[]) => {
+    const { view, source } = setup(answer(runs));
+    const office = await view();
+    return { office, checks: source.current().tasks[0]!.checks, desk: office.desks.find(({ deskId }) => deskId === 'builder')! };
+  };
+
+  it('names an optional failure next to a PR that is ready', async () => {
+    const { office, checks, desk } = await read([
+      ...required,
+      run('Lint', { conclusion: 'failure' }),
+      run('Unit tests', { conclusion: 'failure', app: { id: 77, slug: 'some-ci' } }),
+    ]);
+    const warning = 'Not counted: Lint failed (not required), Unit tests failed (some-ci (app 77) is not trusted for it).';
+    expect(office.readyToInspect.map(({ nextAction }) => nextAction)).toEqual([
+      `PR #18 passes its required checks on 7aa31c2. Inspect on GitHub. ${warning}`,
+    ]);
+    expect(desk.lampLabel).toBe('Pass');
+    expect(checks.filter(({ counts }) => !counts)).toHaveLength(2);
+  });
+
+  it('says who used the name of a missing check', async () => {
+    const { office, checks, desk } = await read([required[1]!, run('Unit tests', { app: { id: 77, slug: 'github-actions' } })]);
+    expect(office.readyToInspect).toEqual([]);
+    expect(desk.nextAction).toBe(
+      'Unit tests from GitHub Actions is missing on 7aa31c2. Run required checks for PR #18. ' +
+        'github-actions (app 77) reported Unit tests, but is not trusted for it.',
+    );
+    expect(checks.at(-1)).toMatchObject({ name: 'Unit tests', appId: 15368, counts: true, status: 'missing' });
+  });
+
+  it('hides a skipped result only when nobody asked for its name', async () => {
+    const foreign = { conclusion: 'skipped', app: { id: 77, slug: 'some-ci' } };
+    const { office, checks } = await read([...required, run('Deploy', foreign), run('Unit tests', foreign)]);
+    expect(checks.map(({ name, counts }) => [name, counts])).toEqual([
+      ['Unit tests', true], ['Acceptance tests', true], ['Unit tests', false],
+    ]);
+    expect(office.readyToInspect).toHaveLength(1);
+  });
+
+  it.each<[string, object]>([
+    ['is longer than what was sent', { total_count: 3 }],
+    ['is missing', { total_count: undefined }],
+    ['is text', { total_count: '2' }],
+    ['is not a number of results', { total_count: -1 }],
+    ['comes without results', { check_runs: undefined }],
+  ])('leaves nothing ready when the number of results %s', async (_, change) => {
+    const office = await setup(answer(required, change)).view();
+    expect(office.readyToInspect).toEqual([]);
+    expect(office.stale).toBe(true);
+  });
+
+  it('shows the rules that it used', async () => {
+    const { source } = setup();
+    const rules = [{ name: 'Unit tests', appId: 15368 }, { name: 'Acceptance tests', appId: 15368 }];
+    expect(source.current().requiredChecks).toEqual(rules);
+    expect((await source.refresh()).requiredChecks).toEqual(rules);
   });
 });

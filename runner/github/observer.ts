@@ -1,6 +1,8 @@
-import type { CheckState, Observation } from '../core/types';
+import type { Observation } from '../core/types';
 import type { PrivateRepository } from '../git/repository';
 import { createGitHubSource } from '../../src/source/github';
+import { requiredState, toRules } from '../../src/state/checks';
+import type { CheckEntry } from '../../src/state/checks';
 import type { CheckRun, Task, TeamMember } from '../../src/state/types';
 import { findApprovedPlan } from './plan';
 
@@ -23,28 +25,13 @@ export interface ObserverConfig {
   baseBranch: string;
   mailboxBranch: string;
   team?: readonly TeamMember[];
-  requiredChecks: readonly string[];
+  requiredChecks: readonly CheckEntry[];
   git: PrivateRepository;
   fetch: typeof fetch;
   simulated?: boolean;
 }
 
 const ATTEMPTS = 2;
-// Any app with access can report a check under any name
-const CHECK_APP = 'github-actions';
-
-/** All results of a required check must pass. Others are only worth a note. */
-function requiredState(task: Task, required: readonly string[]): CheckState {
-  const states = required.map((name) => {
-    const runs = task.checks.filter((check) => check.name === name && check.app === CHECK_APP);
-    for (const state of ['fail', 'pending'] as const) {
-      if (runs.some(({ status }) => status === state)) return state;
-    }
-    // A skipped check proves nothing
-    return runs.length > 0 && runs.every(({ status }) => status === 'pass') ? 'pass' : 'missing';
-  });
-  return (['fail', 'missing', 'pending'] as const).find((state) => states.includes(state)) ?? 'pass';
-}
 
 /**
  * A published CHANGES on this very PR and head outweighs any review made here.
@@ -64,13 +51,13 @@ function objectionTo({ pr, verdicts }: Task): string | undefined {
     : undefined;
 }
 
-function notesOn(checks: readonly CheckRun[], required: readonly string[]): string[] {
-  return checks.flatMap(({ name, status, app }) => {
-    if (required.includes(name)) {
-      // Without an app and a result it is only the reader's own "missing"
-      return app === CHECK_APP || (status === 'missing' && !app)
-        ? []
-        : [`${name}: ${status} from ${app ?? 'an unnamed app'} (not counted)`];
+/** Results that do not count are still worth a line in the log. */
+function notesOn(checks: readonly CheckRun[]): string[] {
+  return checks.flatMap(({ name, status, counts, app, appId, ignored }) => {
+    if (counts) return [];
+    if (ignored !== 'not required') {
+      const reporter = app ? `${app}${appId ? ` (app ${appId})` : ''}` : 'an unnamed app';
+      return [`${name}: ${status} from ${reporter} (not counted)`];
     }
     return status === 'pass' ? [] : [`${name}: ${status} (not required)`];
   });
@@ -78,6 +65,7 @@ function notesOn(checks: readonly CheckRun[], required: readonly string[]): stri
 
 export function createObserver(config: ObserverConfig): { look(): Promise<Look> } {
   const { git, baseBranch, mailboxBranch } = config;
+  const rules = toRules(config.requiredChecks);
   const [owner = '', repo = ''] = config.repo.split('/');
   const source = createGitHubSource(
     {
@@ -130,7 +118,7 @@ export function createObserver(config: ObserverConfig): { look(): Promise<Look> 
     }
 
     const objection = objectionTo(task);
-    const notes = notesOn(task.checks, config.requiredChecks);
+    const notes = notesOn(task.checks);
     return {
       seen: {
         repo: config.repo,
@@ -143,7 +131,7 @@ export function createObserver(config: ObserverConfig): { look(): Promise<Look> 
         open: task.pr !== null && !closed && task.pr.merged !== true,
         merged: task.pr?.merged === true,
         mergeable: task.pr?.mergeable ?? null,
-        checks: requiredState(task, config.requiredChecks),
+        checks: requiredState(task.checks, rules),
         cancelled: task.stage === 'cancelled',
         ...(objection && { objection }),
         ...(task.stage === 'merged' && !task.pr?.merged && {

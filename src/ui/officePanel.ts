@@ -1,4 +1,5 @@
-import type { DeskId } from '../state/types';
+import { checkWarning, describeRule } from '../state/checks';
+import type { CheckRun, DeskId } from '../state/types';
 import { shortSha } from '../state/view';
 import type { DeskView, LampColor, OfficeView, QueueItem } from '../state/view';
 
@@ -146,6 +147,41 @@ export function renderStationButtons(
 
     container.append(btn);
   });
+}
+
+function createCheckList(checks: readonly CheckRun[]): HTMLUListElement {
+  const ul = el('ul', 'checks-list');
+  ul.setAttribute('role', 'list');
+  for (const check of checks) {
+    const li = el('li', 'check-row');
+    const lampColor: LampColor =
+      check.status === 'pass'
+        ? 'green'
+        : check.status === 'fail'
+          ? 'red'
+          : check.status === 'pending'
+            ? 'amber'
+            : 'grey';
+    const label =
+      check.status === 'pass'
+        ? 'Pass'
+        : check.status === 'fail'
+          ? 'Fail'
+          : check.status === 'pending'
+            ? 'Pending'
+            : check.status === 'missing'
+              ? 'Missing'
+              : 'Skipped';
+    li.append(
+      createLampBadge(lampColor, label),
+      el('span', 'check-name', check.name),
+    );
+    for (const text of [check.detail, check.ignored]) {
+      if (text) li.append(el('span', 'check-detail', text));
+    }
+    ul.append(li);
+  }
+  return ul;
 }
 
 export function renderDetailPanel(
@@ -325,41 +361,25 @@ export function renderDetailPanel(
   // Checks section
   const checksSection = el('div', 'detail-section');
   checksSection.append(el('h3', undefined, 'Checks'));
+  if (view.requiredChecks) {
+    const rules = view.requiredChecks.map(describeRule).join(', ');
+    checksSection.append(el('p', 'muted', `Required in this repository: ${rules}.`));
+  }
   if (task.checks.length === 0) {
     checksSection.append(el('p', 'muted', 'No checks reported.'));
   } else {
-    const ul = el('ul', 'checks-list');
-    ul.setAttribute('role', 'list');
-    for (const check of task.checks) {
-      const li = el('li', 'check-row');
-      const lampColor: LampColor =
-        check.status === 'pass'
-          ? 'green'
-          : check.status === 'fail'
-            ? 'red'
-            : check.status === 'pending'
-              ? 'amber'
-              : 'grey';
-      const label =
-        check.status === 'pass'
-          ? 'Pass'
-          : check.status === 'fail'
-            ? 'Fail'
-            : check.status === 'pending'
-              ? 'Pending'
-              : check.status === 'missing'
-                ? 'Missing'
-                : 'Skipped';
-      li.append(
-        createLampBadge(lampColor, label),
-        el('span', 'check-name', check.name),
+    const counting = task.checks.filter(({ counts }) => counts !== false);
+    const others = task.checks.filter(({ counts }) => counts === false);
+    if (counting.length > 0) checksSection.append(createCheckList(counting));
+    if (others.length > 0) {
+      const group = el('div', 'checks-ignored');
+      group.append(
+        el('h4', undefined, 'Not counted'),
+        el('p', 'muted', 'These results do not decide whether a PR is ready.'),
+        createCheckList(others),
       );
-      if (check.detail) {
-        li.append(el('span', 'check-detail', check.detail));
-      }
-      ul.append(li);
+      checksSection.append(group);
     }
-    checksSection.append(ul);
   }
   container.append(checksSection);
 
@@ -468,6 +488,8 @@ export function renderTextView(
     const badge = createStatusBadge(desk);
     if (badge) {
       lampTd.append(badge);
+      const warning = desk.task && desk.lampLabel ? checkWarning(desk.task.checks) : null;
+      if (warning) lampTd.append(el('span', 'check-warning', warning));
     } else {
       lampTd.append(el('span', 'muted', '—'));
     }

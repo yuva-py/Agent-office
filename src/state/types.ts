@@ -61,8 +61,20 @@ export interface CheckRun {
   status: CheckStatus;
   url?: string;
   detail?: string;
-  /** Slug of the GitHub App that reported it. Any app can use any name. */
+  /** Slug of the GitHub App that reported it, only for display. It can change. */
   app?: string;
+  /** ID of that app, or of the app that should have reported a missing check. */
+  appId?: number;
+  /** False when the result is only shown. Absent in sample data, where all count. */
+  counts?: boolean;
+  /** Why it does not count. */
+  ignored?: string;
+}
+
+/** A check that has to pass, and the only app that is trusted to report it. */
+export interface CheckRule {
+  name: string;
+  appId: number;
 }
 
 export interface PullRequestInfo {
@@ -136,6 +148,8 @@ export interface OfficeState {
   mailboxSha?: string;
   repoUrl: string;
   refresh: RefreshState;
+  /** What has to pass in this repository. Absent in sample data. */
+  requiredChecks?: readonly CheckRule[];
   /** The configured team, absent for the pilot team. */
   team?: readonly TeamMember[];
   desks: Desk[];
