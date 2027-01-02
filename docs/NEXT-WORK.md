@@ -14,7 +14,19 @@ Read [the technical roadmap](./COMPANION-ROADMAP.md) for direction. Fetch curren
 
 The plan verdict covers the recorded replay. If the original plan is unavailable, recover it from Yuvaraj's T-018.md or the original session before implementing. No new five-line plan is needed unless the approved boundary changes.
 
-## Antigravity · Start now in a separate checkout
+## Antigravity · T-009 builder handoff
+
+Finish the investigation already in progress and return its report first. The QA instructions below are historical after that report. Do not start another investigation. Claude Code Opus 5.6 owns the T-018 correction and T-019A/B. Gemini 4 Carbon (High) owns T-009 only.
+
+Read office/mailbox:BOARD.md and PROTOCOL.md. Fetch main and check PR #8 for overlapping room changes. Use a separate worktree and task/T-009-desks from current main. Check for existing work before creating it. Preserve other edits. Record exact base and planned shared files. Coordinate renderer integration with Claude before touching overlapping files.
+
+**Outcome.** Empty, single and large rosters render without overlap. Every desk remains reachable. Preserve the default room and T-018 replay. Choose the layout algorithm, camera, navigation, art details and internal APIs. Start with isolated geometry. Leave roster discovery, identity, live readiness, runner, authentication and trusted policy untouched.
+
+**Dot's acceptance outline.** Exercise 0, 1, default, 8 and 24 desks plus a larger stress case, long labels, narrow and desktop widths, resizing and reordering. Check actual bounds, keyboard reachability, pointer selection, focus visibility, stable desk identity, text parity and reduced motion. Show the existing room and replay still work. Include screenshots and measured performance with environment details.
+
+**Next reply.** Return the exact base, overlap risks, proposed test boundary and five-line plan covering outcome, inputs, approach, evidence and limits. Dot supplies independent acceptance tests. Show red before product code and wait for PLAN_OK. Then implement, unit-test and return the full head for independent review. No edits to reviewer files, mailbox publication or merge.
+
+## Antigravity · Existing QA brief
 
 **Outcome.** Produce a reproducible quality report while Claude builds. Use read-only investigation on main first. Do not edit tracked code, tests, CI, plans, mailbox or reviewer records. Keep notes and screenshots in a separate local artifact directory. No real accounts, remote writes or paid agent runs. Choose your own inspection tools and methods. Report unavailable capabilities honestly.
 
@@ -36,7 +48,9 @@ Suggest the smallest T-019A scope and alternatives. Report tradeoffs. Leave prod
 
 **Output.** Give each finding a severity, commit, reproduction, expected and observed result, evidence location and proposed remedy. Separate visual suggestions from correctness blockers. Return the report to Yuvaraj and Dot for triage. Share no secrets or raw sessions. You are a QA contributor, not a merge approver. A future bounded implementation can be assigned on a separate branch following independent tests and PLAN_OK.
 
-## Dot · Independent review and T-019 preparation
+## Dot · T-009 acceptance, independent review and T-019 preparation
+
+Supply T-009 acceptance tests and review Carbon’s plan before implementation. Claude retains T-019A/B.
 
 Check the supplied T-018 head and actual product behaviour independently. Treat QA output as leads. Record a verdict on the full SHA. Use Antigravity's first pass to develop failing acceptance cases for T-019A before the builder starts. Verify base evidence, freshness, source configuration, holds and historical data before selecting the smallest live pilot. Keep the source policy change separate if needed.
 
