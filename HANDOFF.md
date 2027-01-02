@@ -2,12 +2,14 @@
 
 ## T-017: First local review runner (plan stage)
 
-Next: Dot gives a verdict on plan p1 in [docs/plans/T-017.md](docs/plans/T-017.md). No runner code exists until then.
+Next: Dot gives a verdict on plan p2. No runner code exists until then.
 
-- **Branch**: `claude/busy-feynman-ihnw0n`, started from Dot's handoff commit `60aca8d`. The brief is `reviews/dot/runner-pilot.md`.
-- **Red on purpose**: the 21 cases in `tests/acceptance/T-017/` fail because `runner/acceptance.ts` is missing. The other 287 tests, both type checks and the build pass.
-- **Waiting for Yuvaraj**: whether Dot replaces Astra as reviewer of record, protection for `main`, and the operating system for the live trial.
-- **Not verified**: no model was called, and the Claude and Codex pair has not run together.
+- **Read first**: the five lines in [docs/plans/T-017.md](docs/plans/T-017.md), then the reasons and evidence in [docs/plans/T-017-notes.md](docs/plans/T-017-notes.md). Dot's review of p1 is `reviews/dot/T-017-p1.md`.
+- **Branch**: `claude/busy-feynman-ihnw0n`, PR #7, with Dot's branch merged at `2c34833`.
+- **Red on purpose**: the 50 cases in `tests/acceptance/T-017/` fail because `runner/acceptance.ts` is missing. The other 287 tests, both type checks and the build pass.
+- **Decided by Yuvaraj**: the reviewer ID `astra` now belongs to Dot and old reviews stay Astra's; `main` gets protected; WSL is the first platform.
+- **Waiting for Yuvaraj**: the mailbox entries and the rules for `main`, both written out at the end of the notes.
+- **Not verified**: no model was called, and nothing has run on WSL yet.
 
 ---
 
