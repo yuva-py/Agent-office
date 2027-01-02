@@ -17,6 +17,7 @@ const code = { kind: 'code', verdict: 'APPROVED', pr: 18,
   headSha: pr.head.sha, baseSha: base, planRevision: 'p1' };
 type Row = Record<string, unknown>;
 type Options = {
+  naming?: 'plan-tie' | 'code-tie' | 'padded';
   board?: Row; reviews?: Row[]; target?: (read: number) => string | null;
   branch?: string; mailboxMoves?: boolean; merged?: boolean;
 };
@@ -39,8 +40,18 @@ async function read(o: Options = {}) {
       files.set('/git/blobs/' + sha, text);
     }
     add('BOARD.md', ['```json', JSON.stringify(task), '```'].join('\n'));
+    // Git tree order places 001.json before 1.json. Each body agrees with its own filename.
+    if (o.naming === 'plan-tie' || o.naming === 'code-tie') {
+      const conflict = o.naming === 'plan-tie'
+        ? { ...plan, sequence: 1, verdict: 'PLAN_CHANGES' }
+        : { ...code, sequence: 2, verdict: 'CHANGES' };
+      add('reviews/astra/T-004/00' + conflict.sequence + '.json', JSON.stringify({
+        task: task.id, reviewer: 'astra', publishedBy: 'yuvaraj', at, ...conflict,
+      }));
+    }
     (o.reviews ?? [plan, code]).forEach((review, i) => {
-      add('reviews/astra/T-004/' + (i+1) + '.json', JSON.stringify({
+      const filename = String(i+1).padStart(o.naming === 'padded' ? 3 : 1, '0');
+      add('reviews/astra/T-004/' + filename + '.json', JSON.stringify({
         task: task.id, sequence: i+1, reviewer: 'astra', publishedBy: 'yuvaraj', at, ...review,
       }));
     });
@@ -217,5 +228,18 @@ describe('T-019A · readiness across the live office and the runner', () => {
     const {view,targets} = await read({target:()=>moved,reviews:[plan,{...code,baseSha:moved}]});
     expect(targets).toBeGreaterThanOrEqual(2);
     expect(view.readyToInspect.map(x=>x.taskId)).toEqual(['T-004']);
+  });
+});
+
+describe('T-019A · numeric verdict order', () => {
+  it.each(['plan-tie', 'code-tie'] as const)('withholds readiness for %s', async naming => {
+    const {view} = await read({naming});
+    expect(view.readyToInspect).toEqual([]);
+    expect(view.flaggedTasks.some(t => t.taskId === 'T-004')).toBe(true);
+  });
+
+  it('accepts a single unambiguous padded file per sequence', async () => {
+    const {view} = await read({naming:'padded'});
+    expect(view.readyToInspect.map(t => t.taskId)).toEqual(['T-004']);
   });
 });
