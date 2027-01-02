@@ -45,8 +45,9 @@ export function readObservation(raw: unknown): Observation | null {
     typeof raw.merged === 'boolean' &&
     (raw.mergeable === null || typeof raw.mergeable === 'boolean') &&
     CHECK_STATES.includes(raw.checks as CheckState) &&
-    (raw.owner === undefined || typeof raw.owner === 'string') &&
-    (raw.stage === undefined || typeof raw.stage === 'string') &&
+    ['owner', 'stage', 'branch', 'doneWhen'].every(
+      (fact) => raw[fact] === undefined || typeof raw[fact] === 'string',
+    ) &&
     (raw.blocker === undefined || raw.blocker === null || typeof raw.blocker === 'string') &&
     // An unverified look may not know the commits
     (raw.verified === false ||

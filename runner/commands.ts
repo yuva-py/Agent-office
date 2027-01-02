@@ -43,8 +43,6 @@ interface Details {
   settingsDigest: string;
   settingsFile: string;
   title: string;
-  doneWhen: string;
-  branch: string;
   mailboxSha: string;
   isolated: boolean;
   builder: { name: string; agent: string };
@@ -93,6 +91,9 @@ export async function start(
       planBlob: seen.planBlob,
       baseSha: seen.baseSha,
       startSha,
+      branch: seen.branch,
+      branchExists: seen.headSha !== null,
+      doneWhen: seen.doneWhen,
       builder: settings.builder.id,
       reviewer: settings.reviewer.id,
       maxFixes: settings.maxFixes,
@@ -108,8 +109,6 @@ export async function start(
       settingsDigest: settingsDigest(settings),
       settingsFile: realpathSync(runFile),
       title: seen.title,
-      doneWhen: seen.doneWhen,
-      branch: seen.branch,
       mailboxSha: seen.mailboxSha,
       isolated: office.executor.isolated,
       builder: { name: settings.builder.name, agent: agents.builder.label },
@@ -236,7 +235,7 @@ async function drive(
     brief: {
       task: job.task,
       title: details.title,
-      doneWhen: details.doneWhen,
+      doneWhen: job.doneWhen ?? '',
       plan: await git.readBlob(job.planBlob!),
     },
     settings: details.settings,
@@ -250,7 +249,7 @@ async function drive(
   const outcome = await advance(journal, ports, { agents: allowAgents, signal: office.signal });
   const lines = [
     ...summary(journal.events),
-    ...publishSteps(git.path, journal.events, details.branch),
+    ...publishSteps(git.path, journal.events),
   ];
   for (const line of lines) office.log(line);
   return outcome;

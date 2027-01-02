@@ -1,10 +1,11 @@
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { Launch } from './agents/types';
 import { resume, start } from './commands';
 import type { RunEvent } from './core/types';
 import { listRuns, places } from './store/home';
-import { BLOCKER, board, BRANCH, cutLog, plan, reviewed, RUN, scene, TASK } from './testing/office';
+import { BLOCKER, board, BRANCH, cutLog, plan, RUN, scene, TASK } from './testing/office';
 import type { Scene } from './testing/office';
 
 /** The log as it was right before the event, with every file still in place. */
@@ -66,12 +67,77 @@ describe('the answer of an agent after a crash', () => {
   });
 });
 
+describe('a launch that the evidence does not rule out', () => {
+  const FILES = ['launch.json', 'process.json', 'stdout.jsonl', 'stderr.txt', 'completed.json'];
+  const only = (kept: string) => (folder: string) =>
+    FILES.filter((name) => name !== kept).forEach((name) => rmSync(join(folder, name), { force: true }));
+
+  async function crashed(op: string): Promise<Scene> {
+    const s = scene({ build: GOOD_BUILD, review: GOOD_REVIEW });
+    await expect(start({ ...s.office, now: crashIn(s, op) }, s.runFile)).rejects.toThrow('power cut');
+    return s;
+  }
+
+  describe.each(['build-1', 'review-1'])('%s', (op) => {
+    it.each<[string, (folder: string) => void]>([
+      ['only launch.json is gone', (folder) => rmSync(join(folder, 'launch.json'))],
+      ...FILES.map((name): [string, (folder: string) => void] => [`only ${name} is left`, only(name)]),
+      ['only the workspace is left', (folder) => rmSync(folder, { recursive: true })],
+      ['process.json is unreadable and there is no proof', (folder) => {
+        rmSync(join(folder, 'completed.json'));
+        writeFileSync(join(folder, 'process.json'), '{');
+      }],
+    ])('is repeated only on request when %s', async (_, damage) => {
+      const s = await crashed(op);
+      damage(evidence(s, op));
+      const before = launches(s);
+      expect(await resume(s.office, RUN)).toMatchObject({
+        status: 'paused', reason: expect.stringContaining(`${op} was interrupted`),
+      });
+      await expect(resume(s.office, RUN)).rejects.toThrow('--repeat-step');
+      expect(launches(s)).toBe(before);
+      expect((await resume(s.office, RUN, { repeatStep: true })).status).toBe('reviewed-locally');
+      expect(launches(s)).toBe(op === 'build-1' ? before + 2 : before + 1);
+    });
+
+    it('is waited for while it still runs, even without launch.json', async () => {
+      const s = await crashed(op);
+      rmSync(join(evidence(s, op), 'launch.json'));
+      const stat = readFileSync(`/proc/${process.pid}/stat`, 'utf8');
+      const started = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+      writeFileSync(join(evidence(s, op), 'process.json'), JSON.stringify({ pid: process.pid, started }));
+      const before = launches(s);
+      expect(await resume(s.office, RUN)).toMatchObject({
+        status: 'paused', reason: expect.stringContaining('still running'),
+      });
+      expect(launches(s)).toBe(before);
+    });
+  });
+
+  it('remembers a build by its commit when all files are gone', async () => {
+    const s = await crashed('build-1');
+    rmSync(join(places(s.office.home).run(RUN), 'evidence'), { recursive: true });
+    rmSync(join(places(s.office.home).run(RUN), 'work'), { recursive: true });
+    expect((await resume(s.office, RUN)).status).toBe('paused');
+    expect(launches(s)).toBe(1);
+  });
+});
+
 describe('a step that was logged but never launched', () => {
-  /** Stopped between the log and the launch of a step. */
+  /** Stopped between the log and the launch of a step, while its folders were prepared. */
   async function unlaunched(op: string): Promise<Scene> {
-    const s = await reviewed();
-    cutBefore(s, (event) => event.type === 'step-finished' && event.op === op);
-    rmSync(evidence(s, op), { recursive: true });
+    const s = scene();
+    const now = crashIn(s, op);
+    const adapters = s.office.adapters.map((adapter) => ({
+      ...adapter,
+      command: async (launch: Launch) => {
+        const command = await adapter.command(launch);
+        now();
+        return command;
+      },
+    }));
+    await expect(start({ ...s.office, adapters, now }, s.runFile)).rejects.toThrow('power cut');
+    expect(launches(s)).toBe(op === 'build-1' ? 0 : 1);
     return s;
   }
   const toBoard = (s: Scene, change: object) =>
@@ -101,11 +167,17 @@ describe('a step that was logged but never launched', () => {
       expect(launches(s)).toBe(before);
     });
 
-    it('is launched when nothing has changed', async () => {
-      const s = await unlaunched(op);
-      const before = launches(s);
-      expect((await resume(s.office, RUN)).status).toBe('reviewed-locally');
-      expect(launches(s)).toBeGreaterThan(before);
-    });
+    it.each(['while its folders were prepared', 'before anything was prepared'])(
+      'is launched when nothing has changed and it stopped %s',
+      async (when) => {
+        const s = await unlaunched(op);
+        if (when.startsWith('before')) {
+          rmSync(evidence(s, op), { recursive: true });
+          rmSync(join(places(s.office.home).run(RUN), 'work', op), { recursive: true });
+        }
+        expect((await resume(s.office, RUN)).status).toBe('reviewed-locally');
+        expect([s.launches('builder'), s.launches('reviewer')]).toEqual([2, 2]);
+      },
+    );
   });
 });

@@ -11,8 +11,8 @@ describe('one whole cycle', () => {
     expect(s.launches('builder')).toBe(2);
     expect(s.launches('reviewer')).toBe(2);
     const evidence = join(places(s.office.home).run(RUN), 'evidence');
-    expect(readFileSync(join(evidence, 'build-2/prompt.md'), 'utf8')).toContain('src/work.txt:1: Say fixed.');
-    expect(readFileSync(join(evidence, 'review-2/prompt.md'), 'utf8')).toContain('Say fixed.');
+    expect(readFileSync(join(evidence, 'build-2/input/prompt.md'), 'utf8')).toContain('src/work.txt:1: Say fixed.');
+    expect(readFileSync(join(evidence, 'review-2/input/prompt.md'), 'utf8')).toContain('Say fixed.');
     const sessions = s.events().flatMap((event) =>
       event.type === 'step-finished' && event.op.match(/build|review/)
         ? [(event.result as { sessionId: string }).sessionId]
@@ -40,7 +40,7 @@ describe('one whole cycle', () => {
     });
     expect(s.launches('reviewer')).toBe(1);
     expect(
-      readFileSync(join(places(s.office.home).run(RUN), 'evidence/build-2/prompt.md'), 'utf8'),
+      readFileSync(join(places(s.office.home).run(RUN), 'evidence/build-2/input/prompt.md'), 'utf8'),
     ).toContain('not fixed yet');
   });
 

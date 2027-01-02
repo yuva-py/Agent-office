@@ -11,6 +11,12 @@ export interface Job {
   baseSha: string;
   /** Where the first build starts: the PR or branch head, or the base. */
   startSha: string;
+  /** The task's branch on the board, where Yuvaraj will publish. */
+  branch?: string;
+  /** False for new work: then the branch may still be missing later. */
+  branchExists?: boolean;
+  /** The goal that the work is built and reviewed against. */
+  doneWhen?: string;
   builder: string;
   reviewer: string;
   maxFixes: number;
@@ -37,6 +43,8 @@ export interface Observation {
   mergeable: boolean | null;
   checks: CheckState;
   cancelled?: boolean;
+  branch?: string;
+  doneWhen?: string;
   /** Who works on the task and where it stands, from the board. */
   owner?: string;
   stage?: string;

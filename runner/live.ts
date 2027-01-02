@@ -40,11 +40,13 @@ export interface LiveContext {
 
 const MINUTE = 60_000;
 const CHECK_SUMMARY = 'checks.json';
-// Written right before a launch: without it, nothing was started
+// Made before a launch. Everything next to it is made at the launch or later
+const INPUT = 'input';
 const LAUNCH = 'launch.json';
 // Written only after the program ended well with a readable answer
 const COMPLETED = 'completed.json';
 const OUTPUT = 'stdout.jsonl';
+const PROCESS = 'process.json';
 
 /** The real work behind each step. Fake agents use exactly the same path. */
 export function createLivePorts(context: LiveContext): Ports {
@@ -53,6 +55,7 @@ export function createLivePorts(context: LiveContext): Ports {
   // What a session leaves behind, kept apart from everything the agent can reach
   const evidence = (op: string) => join(context.folder, 'evidence', op);
   const workFolder = (op: string) => join(context.folder, 'work', op);
+  const candidateRef = (op: string) => `refs/runs/${context.run}/${op}`;
 
   /** A step starts only after the one before it was logged, so its folder can go. */
   async function tidy(op: string): Promise<void> {
@@ -89,7 +92,7 @@ export function createLivePorts(context: LiveContext): Ports {
     const sessionId = randomUUID();
     const command = await adapter.command({
       folder,
-      scratch: kept,
+      scratch: join(kept, INPUT),
       sessionId,
       prompt,
       schema,
@@ -97,7 +100,7 @@ export function createLivePorts(context: LiveContext): Ports {
       maxBudgetUsd: settings.maxBudgetUsd,
       allowApiKey: settings.allowApiKeys,
     });
-    await writeFile(join(kept, 'prompt.md'), prompt);
+    await writeFile(join(kept, INPUT, 'prompt.md'), prompt);
     writeDurably(
       join(kept, LAUNCH),
       JSON.stringify({ adapter: adapter.id, sessionId, command: command.command, args: command.args }, null, 2),
@@ -112,7 +115,7 @@ export function createLivePorts(context: LiveContext): Ports {
       signal,
       stdoutFile: join(kept, OUTPUT),
       stderrFile: join(kept, 'stderr.txt'),
-      processFile: join(kept, 'process.json'),
+      processFile: join(kept, PROCESS),
     });
     if (exitCode !== 0) {
       let detail = tail(stderr, 300);
@@ -150,14 +153,39 @@ export function createLivePorts(context: LiveContext): Ports {
     }
   }
 
-  /** Fresh folders for a step. What an unlaunched attempt left is removed. */
+  /**
+   * Whether a step surely never began. Nothing may speak against it, so a file that
+   * went missing can never cost a second session.
+   */
+  async function neverLaunched({ op }: AgentStep): Promise<boolean> {
+    const kept = evidence(op);
+    const leftovers = existsSync(kept)
+      ? (await readdir(kept)).some((name) => name !== INPUT)
+      : // The evidence folder is made before the workspace
+        existsSync(workFolder(op));
+    return !leftovers && !(await git.has(candidateRef(op)));
+  }
+
+  /** The program of a step, if it is known to be at work right now. */
+  function runningProcess(op: string): number | null {
+    const file = join(evidence(op), PROCESS);
+    try {
+      if (!isStillRunning(file)) return null;
+      return (JSON.parse(readFileSync(file, 'utf8')) as { pid: number }).pid;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Folders for a step. Every attempt has its own operation ID, so they are new. */
   async function prepare(op: string): Promise<{ kept: string; folder: string }> {
     const kept = evidence(op);
     const folder = workFolder(op);
-    await rm(kept, { recursive: true, force: true });
-    await rm(folder, { recursive: true, force: true });
+    if (existsSync(kept) || existsSync(folder)) {
+      throw new ProcessError('files of an earlier attempt are already there, so nothing was started');
+    }
     await tidy(op);
-    await mkdir(kept, { recursive: true, mode: 0o700 });
+    await mkdir(join(kept, INPUT), { recursive: true, mode: 0o700 });
     await mkdir(folder, { recursive: true, mode: 0o700 });
     syncFolder(join(context.folder, 'evidence'));
     syncFolder(context.folder);
@@ -190,7 +218,7 @@ export function createLivePorts(context: LiveContext): Ports {
         new Date(started?.at ?? 0),
         join(evidence(step.op), 'index'),
       );
-      await git.keep(`refs/runs/${context.run}/${step.op}`, headSha);
+      await git.keep(candidateRef(step.op), headSha);
     }
     return { status: 'completed', candidate: { headSha, baseSha: job.baseSha }, ...about };
   }
@@ -285,12 +313,10 @@ export function createLivePorts(context: LiveContext): Ports {
     },
 
     async recover(step): Promise<Recovered> {
-      const kept = evidence(step.op);
-      if (!existsSync(join(kept, LAUNCH))) return { kind: 'not-started' };
-      const processFile = join(kept, 'process.json');
+      if (await neverLaunched(step)) return { kind: 'not-started' };
       const adapter = step.kind === 'build' ? context.builder : context.reviewer;
-      if (existsSync(processFile) && isStillRunning(processFile)) {
-        const { pid } = JSON.parse(readFileSync(processFile, 'utf8')) as { pid: number };
+      const pid = runningProcess(step.op);
+      if (pid !== null) {
         return {
           kind: 'running',
           reason: `${adapter.label} is still running as process ${pid}. Wait for it, or end it, then continue the run`,
@@ -299,7 +325,12 @@ export function createLivePorts(context: LiveContext): Ports {
       // An answer alone proves nothing: the program may have failed after giving it
       const session = provenAnswer(adapter, step);
       if (!session) {
-        return { kind: 'unknown', reason: `there is no proof that ${adapter.label} succeeded` };
+        return {
+          kind: 'unknown',
+          reason: existsSync(join(evidence(step.op), PROCESS))
+            ? `there is no proof that ${adapter.label} succeeded`
+            : `${adapter.label} may have been started, and may even still run. Check that before you repeat the step`,
+        };
       }
       return { kind: 'result', result: await finishFrom(step, session) };
     },

@@ -143,13 +143,12 @@ export function summary(events: readonly RunEvent[]): string[] {
 export function publishSteps(
   repository: string,
   events: readonly RunEvent[],
-  branch: string,
 ): string[] {
   const first = events[0];
   const { outcome } = replay(events);
   const sha = outcome?.outcome.reviewedSha;
   const isLocal = outcome?.outcome.status === 'reviewed-locally';
-  if (first?.type !== 'run-started' || !sha || !isLocal) return [];
+  if (first?.type !== 'run-started' || !first.job.branch || !sha || !isLocal) return [];
   const build = events.findLast(
     (event) =>
       event.type === 'step-finished' &&
@@ -161,7 +160,8 @@ export function publishSteps(
   return [
     'To publish exactly this commit, run in your own clone:',
     `  git fetch ${repository} refs/runs/${first.run}/${build.op}`,
-    `  git push origin ${sha}:refs/heads/${branch}`,
+    `  git push origin ${sha}:refs/heads/${first.job.branch}`,
+    `If the board or the branch may have changed by then, run "verify ${first.run}" first.`,
     'Do not squash or amend it, or it needs a new review. Then name the PR on the board and run:',
     `  verify ${first.run}`,
   ];

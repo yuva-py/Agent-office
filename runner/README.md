@@ -45,7 +45,7 @@ The demo uses fake agents and a made-up repository. Every line says `SIMULATED`.
 | --- | --- |
 | `start <run file>` | Builds and reviews one task that has a PLAN_OK |
 | `status [<run>]` | Shows the runs, or every step of one |
-| `resume <run>` | Continues after a pause. An agent is started again only with `--repeat-step` |
+| `resume <run>` | Continues after a pause. An agent that may have been started before is started again only with `--repeat-step` |
 | `verify <run>` | Compares the reviewed commit with GitHub now. Starts no agent |
 
 Optional settings: `baseBranch`, `mailboxBranch`, `team`, `allowedConfig`, `maxFixes` (2), `minutes`, `allowApiKeys` (false), `maxBudgetUsd`, and `model` for each agent.

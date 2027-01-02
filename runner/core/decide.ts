@@ -16,6 +16,8 @@ export interface RunState {
   rounds: Round[];
   /** Null once an agent has worked since, or the run was picked up again. */
   observation: Observation | null;
+  /** Whether the task's branch was ever there, so that it can vanish. */
+  branchSeen: boolean;
   /** Started, with no end in the log. */
   open: WorkStep | null;
   failed: { step: WorkStep; reason: string; interrupted: boolean } | null;
@@ -46,6 +48,7 @@ export function replay(events: readonly RunEvent[]): RunState {
       ? [{ parentSha: job.startSha, feedback: [], headSha: job.startSha }]
       : [],
     observation: null,
+    branchSeen: job.branchExists === true,
     open: null,
     failed: null,
     started: { observe: 0, build: 0, check: 0, review: 0 },
@@ -113,6 +116,7 @@ function finish(state: RunState, step: WorkStep, result: unknown): void {
         interrupted: false,
       };
     }
+    if (state.observation?.verified && state.observation.headSha) state.branchSeen = true;
     return;
   }
   if (step.kind === 'build') {
@@ -272,6 +276,15 @@ function obstacleIn(
   if (seen.issue) return ['blocked', seen.issue];
   const unassigned = assignmentIssue(seen, job);
   if (unassigned) return unassigned;
+  if (seen.branch !== job.branch) {
+    return [
+      'blocked',
+      `The board moved ${job.task} from the branch ${job.branch} to ${seen.branch}. Start a new run`,
+    ];
+  }
+  if (seen.doneWhen !== job.doneWhen) {
+    return ['blocked', `The board says something else about when ${job.task} is done. Start a new run`];
+  }
   if (seen.planRevision !== job.planRevision || seen.planBlob !== job.planBlob) {
     return ['blocked', 'The approved plan has changed. Start a new run'];
   }
@@ -282,6 +295,9 @@ function obstacleIn(
     ];
   }
   if (seen.pr !== null && !seen.open) return ['blocked', `PR #${seen.pr} is closed`];
+  if (seen.pr === null && seen.headSha === null && state.branchSeen) {
+    return ['blocked', `The branch ${job.branch ?? 'of the task'} no longer exists`];
+  }
   const expected = seen.headSha === null ? seen.pr === null : seenShas(state).includes(seen.headSha);
   if (!expected) {
     return [

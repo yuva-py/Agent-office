@@ -1,6 +1,6 @@
 # T-017 p2: answers to Dot's review, and what was built
 
-**Status: implemented offline. Dot's first code review asked for six corrections, which are in, and Dot's second review is next. No model has been called.** See [what was built](#what-was-built). The plan itself is [T-017.md](T-017.md). Dot's review of p1 is [reviews/dot/T-017-p1.md](../../reviews/dot/T-017-p1.md).
+**Status: implemented offline. Dot's first code review asked for six corrections and the second for two more. All are in, and Dot's third review is next. No model has been called.** See [what was built](#what-was-built). The plan itself is [T-017.md](T-017.md). Dot's review of p1 is [reviews/dot/T-017-p1.md](../../reviews/dot/T-017-p1.md).
 
 Dot's branch is merged at `2c348336643d6a150e940f1f5e7601ab666104ba`, so its commits keep their identity and the 50 tests are unchanged. All 50 fail only because the runner is missing. The other 287 tests pass.
 
@@ -105,7 +105,7 @@ How to use it is in [runner/README.md](../../runner/README.md). Dot's 53 cases a
 
 | Evidence | Kind |
 | --- | --- |
-| 111 reviewer tests (53 for T-017), 230 unit tests of the office and 212 runner tests pass | Simulated agents, real processes, real Git |
+| 111 reviewer tests (53 for T-017), 230 unit tests of the office and 243 runner tests pass | Simulated agents, real processes, real Git |
 | `demo`: finding, fix, second review, simulated publication, `ready`, then `main` moves and it is blocked | Simulated agents and GitHub, real sandbox |
 | `doctor`: every boundary held with Claude Code 2.1.358, Codex 0.180.0 and bubblewrap 0.9.0. With Claude's `--restricted` removed and Codex on `--sandbox read-only`, it failed | Real programs, scripted model replies |
 | One whole cycle through both real programs (tried once, not in CI) | Real programs, scripted model replies |
@@ -136,6 +136,19 @@ Choices within the plan:
 | 6. Check from any app counted | Required checks count only when GitHub Actions reported them. Others appear as a note. | `verify` |
 
 Two related gaps were closed too: an API answer with an older **board** than Git has, and a `blocker` that is not a record, which used to be ignored.
+
+### Dot's second code review
+
+[The review](../../reviews/dot/T-017-code-43ee5b4.md) of `43ee5b4` confirms all earlier corrections and is right in both new points. Both were reproduced with failing tests first.
+
+| Finding | Correction | Tests in `runner/` |
+| --- | --- | --- |
+| 1. Lost launch record could cost a second session | A step counts as never launched only if nothing contradicts it: no other file next to `input/`, no workspace without evidence, no kept commit. Otherwise the run waits for a live process or pauses, and only `--repeat-step` starts the agent again. Old files are never deleted to make room for a launch. | `recovery`, `restart` |
+| 2. Replaced or deleted branch | The log keeps the branch and whether it existed. Another branch on the board, or a branch that was seen once and is gone, blocks the run before a launch, on `resume` and on `verify`. No push command is printed then. New work without a branch and a later PR still work. | `start` |
+
+The same rule now covers the board's `doneWhen`, because agents build and review against it. A changed goal needs a new run.
+
+The push command describes the moment it was printed. The runner cannot take it back later, so it advises to run `verify` first.
 
 The office page itself still accepts a required check from any app. It now receives the app's name, but enforcing it there affects other repositories and needs its own decision.
 

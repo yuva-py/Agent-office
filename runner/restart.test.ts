@@ -1,4 +1,4 @@
-import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bubblewrap, unsandboxed } from './checks/sandbox';
@@ -6,13 +6,34 @@ import { resume, start, verify } from './commands';
 import type { Office } from './commands';
 import { places } from './store/home';
 import { cutLog, isAgent, reviewed, RUN, scene } from './testing/office';
+import type { Scene } from './testing/office';
+
+/** A step leaves files only after its start was logged, so a crash cannot leave these. */
+function forgetLaterSteps(s: Scene): void {
+  const evidence = join(places(s.office.home).run(RUN), 'evidence');
+  const started = s.events().flatMap((event) => (event.type === 'step-started' ? [event.step.op] : []));
+  for (const op of readdirSync(evidence).filter((name) => !started.includes(name))) {
+    rmSync(join(evidence, op), { recursive: true });
+  }
+}
 
 describe('a run that was cut off', () => {
+  it('starts nothing over the files of a step that its log does not know', async () => {
+    const s = await reviewed();
+    cutLog(s, RUN, 3);
+    const before = s.launches('builder');
+    expect(await resume(s.office, RUN)).toMatchObject({
+      status: 'blocked', reason: expect.stringContaining('earlier attempt'),
+    });
+    expect(s.launches('builder')).toBe(before);
+  });
+
   it('ends the same way from every point in its log', async () => {
     const complete = await reviewed();
     const crashAfter = async (keep: number) => {
       const s = scene({ copyOf: complete });
       const last = cutLog(s, RUN, keep);
+      forgetLaterSteps(s);
       const launches = () => s.launches('builder') + s.launches('reviewer');
       const before = launches();
       const at = `cut after ${keep}`;
@@ -53,15 +74,6 @@ describe('a run that was cut off', () => {
     expect((await resume(office, RUN)).status).toBe('reviewed-locally');
     expect(s.launches('builder')).toBe(2);
     expect(s.steps()).not.toContain('build-3');
-  });
-
-  it('launches a step that never got as far as a launch', async () => {
-    const s = await reviewed();
-    cutLog(s, RUN, 4);
-    const evidence = join(places(s.office.home).run(RUN), 'evidence', 'build-1');
-    expect(existsSync(evidence)).toBe(true);
-    rmSync(evidence, { recursive: true });
-    expect((await resume(s.office, RUN)).status).toBe('reviewed-locally');
   });
 
   it('waits for an agent that outlived the runner', async () => {
