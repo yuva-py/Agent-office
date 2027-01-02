@@ -31,9 +31,17 @@ The demo has a fixed clock and fixed commit dates for this. Real runs and the ot
 
 - **Red first:** Dot's file failed to load before any product code, while the 584 existing tests passed on the same commit. With an empty adapter and recording, all 10 cases failed for their own reason.
 - **Green:** see the pull request for the numbers of the final commit.
-- **Browser** (`tests/browser/replay.cjs`, Chromium): keyboard and visible focus, all nine steps under reduced motion with two identical pictures of the room 700 ms apart, 320, 390 and 768 pixels wide, room and text equal on each step, no request while it plays, and the way from Live into the replay while a read is still running.
+- **Browser** (`tests/browser/replay.cjs`, Chromium): keyboard and visible focus, all nine steps under reduced motion with two identical pictures of the room 700 ms apart, 320, 390 and 768 pixels wide, room and text equal on each step, no request while it plays, and the way from Live into the replay while a read is still running (see the next section).
 
 The script is not part of CI, because the project does not depend on Playwright.
+
+## Dot's first code review (`2dd47c0`, CHANGES)
+
+**The problem:** opening the replay during a Live refresh only stopped the repaint. The refresh went on and started up to 10 more signed-in reads. The browser check missed it, because it began to count five seconds after the switch. The same chain also went on after a switch to another repository.
+
+**The fix:** a refresh can now be cancelled (`cancel` in `src/source/github.ts` and `src/source/live.ts`). Every read belongs to one refresh and is refused once that refresh is cancelled. Open requests are aborted, and an answer that arrives anyway changes nothing. The replay and a repository switch both cancel. Coming back to Live starts the cancelled refresh again. Until it is done, the last complete reading stays on the page with its own time.
+
+**The tests:** `src/office.test.ts` runs the real page logic and the real Live reads with held answers, for the button and the selector. The browser check now counts from before the click, without a pause. Both failed on the old code.
 
 ## Limits
 

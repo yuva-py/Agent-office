@@ -7,15 +7,17 @@ const CHOOSE_FIRST =
 
 export interface Live {
   hasRepository: () => boolean;
-  /** Whether the chosen repository was ever read, or is being read now. */
+  /** Whether the chosen repository was read, or is being read now. A cancelled read does not count. */
   wasRequested: () => boolean;
   isRefreshing: () => boolean;
   current: () => OfficeState;
   rateLimit: () => RateLimit | null;
   /** True when this changed the repository. What was read before is dropped. */
   choose: (fullName: string | null) => boolean;
-  /** True when the answer still belongs to the chosen repository. */
+  /** True when the answer still counts: the same repository, and not cancelled. */
   refresh: () => Promise<boolean>;
+  /** Ends a refresh that is running. It starts no further read and changes nothing. */
+  cancel: () => void;
 }
 
 /** Live follows the picker: one source for the chosen repository, or none. */
@@ -28,6 +30,16 @@ export function createLive(
   let source: GitHubSource | null = null;
   let requested = false;
   let refreshing = false;
+  /** Counts the cancelled refreshes, so that one which ends late knows it was cancelled. */
+  let cancelled = 0;
+
+  function cancel(): void {
+    if (!refreshing) return;
+    source?.cancel();
+    cancelled += 1;
+    refreshing = false;
+    requested = false;
+  }
 
   return {
     hasRepository: () => source !== null,
@@ -39,9 +51,9 @@ export function createLive(
     rateLimit: () => source?.rateLimit() ?? null,
     choose(fullName) {
       if (fullName === chosen) return false;
+      cancel();
       chosen = fullName;
       requested = false;
-      refreshing = false;
       const [owner, repo] = fullName?.split('/') ?? [];
       source =
         owner && repo
@@ -50,14 +62,15 @@ export function createLive(
       return true;
     },
     async refresh() {
-      const asked = source;
-      if (!asked) return false;
+      if (!source) return false;
+      const before = cancelled;
       requested = true;
       refreshing = true;
-      await asked.refresh();
-      if (asked !== source) return false;
+      await source.refresh();
+      if (cancelled !== before) return false;
       refreshing = false;
       return true;
     },
+    cancel,
   };
 }

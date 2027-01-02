@@ -84,6 +84,47 @@ describe('createLive', () => {
     expect(live.isRefreshing()).toBe(false);
   });
 
+  it('can be cancelled, and then counts as never read', async () => {
+    const { live, reads, hold } = setup();
+    const release = hold('mira/office');
+    live.choose('mira/office');
+    const old = live.refresh();
+    live.cancel();
+    expect(live.isRefreshing()).toBe(false);
+    expect(live.wasRequested()).toBe(false);
+
+    // The next refresh starts before the old answer arrives, and is not ended by it
+    const fresh = live.refresh();
+    expect(reads).toHaveLength(2);
+    release();
+    expect(await old).toBe(false);
+    expect(live.isRefreshing()).toBe(true);
+    expect(await fresh).toBe(true);
+    expect(live.isRefreshing()).toBe(false);
+    expect(live.current().tasks).toHaveLength(1);
+  });
+
+  it('keeps a finished read when there is nothing to cancel', async () => {
+    const { live } = setup();
+    live.choose('mira/office');
+    await live.refresh();
+    live.cancel();
+    expect(live.wasRequested()).toBe(true);
+    expect(live.current().tasks).toHaveLength(1);
+  });
+
+  it('reads no more of the previous repository after a switch', async () => {
+    const { live, reads, hold } = setup();
+    const release = hold('mira/office');
+    live.choose('mira/office');
+    const old = live.refresh();
+    live.choose('studio/office');
+    reads.length = 0;
+    release();
+    await old;
+    expect(reads).toEqual([]);
+  });
+
   it('drops everything when the choice is lost during a read', async () => {
     const { live, hold } = setup();
     const release = hold('mira/office');

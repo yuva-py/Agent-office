@@ -24,9 +24,13 @@ const TITLES = [
 ];
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** The built office. `slow` holds back GitHub's answers, as a slow Live read does. */
+/** The built office. Answers to paths that `hold` matches wait for release(). */
 function serveOffice() {
-  const state = { slow: 0 };
+  const waiting = [];
+  const state = {
+    hold: null,
+    release: () => { for (const answer of waiting.splice(0)) answer(); },
+  };
   const server = createServer(async (request, response) => {
     const { pathname, search } = new URL(request.url, 'http://x');
     const json = (body) => {
@@ -38,7 +42,7 @@ function serveOffice() {
       return json({ installations: [{ account: 'mira', manageUrl: 'https://github.com/settings/installations/12', repositories: ['mira/office'] }] });
     }
     if (pathname.startsWith('/auth/repos/mira/office')) {
-      await pause(state.slow);
+      if (state.hold?.test(pathname)) await new Promise((done) => waiting.push(done));
       const hit = github[pathname.replace('/auth/repos/mira/office', '') + search];
       if (!hit) { response.statusCode = 404; return response.end(); }
       return typeof hit.body === 'string' ? response.end(hit.body) : json(hit.body);
@@ -222,17 +226,17 @@ const checks = {
     await page.locator('#refresh-meta', { hasText: 'Live · Verified' }).waitFor();
     assert.ok(await page.locator('#office a:visible').count() > 0, 'Live shows links');
 
-    // Leave while a second read is still running
-    office.state.slow = 150;
+    // Leave in the middle of a second read
+    office.state.hold = /\/pulls\//;
+    const pull = page.waitForRequest(/\/pulls\//);
     await page.locator('#refresh-button').click();
-    await page.locator('#refresh-button', { hasText: 'Refreshing' }).waitFor();
+    await pull;
+    const before = requests.length;
     await page.locator('#replay-open').click();
+    office.state.release();
     await page.locator('#replay canvas').waitFor();
     assert.equal(await focused(page), 'Back to the office');
     assert.equal(await page.title(), 'Simulated replay | Agent Office');
-    // What was asked before may still arrive. Nothing may follow after it
-    await pause(5000);
-    const before = requests.length;
     for (const button of await page.locator('.rail button').all()) {
       await button.click();
       await pause(150);
@@ -245,19 +249,63 @@ const checks = {
     assert.equal(await page.locator('#refresh-button, #repo-select, #station-bar, #stale-banner, #detail-panel').locator('visible=true').count(), 0);
     if (out) { await page.locator('.rail button').nth(3).click(); await pause(2600); await page.screenshot({ path: join(out, 'office-replay.png') }); }
 
-    office.state.slow = 0;
+    office.state.hold = null;
     await page.locator('#replay-close').click();
     assert.equal(await focused(page), 'Watch the replay');
     assert.equal(await page.locator('#fixture-select').inputValue(), 'live');
     await page.locator('#refresh-meta', { hasText: 'Live · Verified' }).waitFor();
     assert.equal(await page.locator('#replay canvas').count(), 0);
-    const canvas = await page.locator('#phaser-root canvas').boundingBox();
-    assert.ok(canvas.width > 400, 'the office’s own room is back');
+    // The office's own room gets its size back with the next frame
+    await page.waitForFunction(() => document.querySelector('#phaser-root canvas').clientWidth > 400, null, { timeout: 5000 });
     await page.selectOption('#fixture-select', 'replay');
     await page.locator('#replay canvas').waitFor();
     assert.equal(await title(page), TITLES[0]);
     assert.deepEqual(problems, []);
     await context.close();
+  },
+
+  async 'cold Live read: nothing starts after the replay opens, and Live loads on return'({ browser }) {
+    for (const way of ['button', 'selector']) {
+      // Its own server, because the other checks run at the same time
+      const office = await serveOffice();
+      const { context, page, requests, problems } = await open(browser, office.url, { viewport: { width: 1360, height: 900 } });
+      await page.locator('#repo-select:enabled').waitFor();
+      await page.selectOption('#repo-select', 'mira/office');
+      office.state.hold = /\/git\/ref\//;
+      const first = page.waitForRequest(/\/git\/ref\//);
+      await page.selectOption('#fixture-select', 'live');
+      await first;
+
+      // Counted from before the switch. Every later request start is a failure
+      const before = requests.length;
+      if (way === 'button') await page.locator('#replay-open').click();
+      else await page.selectOption('#fixture-select', 'replay');
+      await page.locator('#replay canvas').waitFor();
+      office.state.release();
+      for (const button of await page.locator('.rail button').all()) {
+        await button.click();
+        await pause(150);
+      }
+      assert.deepEqual(requests.slice(before).map((url) => new URL(url).pathname), [], way);
+
+      // Back before the held answer of a second attempt has arrived
+      const again = page.waitForRequest(/\/git\/ref\//);
+      await page.locator('#replay-close').click();
+      await again;
+      await page.locator('#replay-open').click();
+      office.state.hold = null;
+      await page.locator('#replay-close').click();
+      await page.locator('#refresh-meta', { hasText: 'Live · Verified' }).waitFor({ timeout: 10_000 });
+      const shown = requests.length;
+      office.state.release();
+      await pause(1000);
+      assert.equal(requests.length, shown, 'the old answer starts nothing');
+      assert.equal(await page.locator('#refresh-button').textContent(), 'Refresh');
+      assert.deepEqual(problems, []);
+      await context.close();
+      office.server.closeAllConnections();
+      office.server.close();
+    }
   },
 
   async 'the deployed office has no local replay page'({ office }) {
@@ -287,5 +335,6 @@ const checks = {
     vite.kill();
     office.server.close();
   }
-  process.exitCode = failed ? 1 : 0;
+  // A failed check can leave an answer waiting
+  process.exit(failed ? 1 : 0);
 })();

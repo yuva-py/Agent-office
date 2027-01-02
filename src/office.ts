@@ -258,7 +258,8 @@ let beforeReplay = currentFixtureId;
 function openReplay(): void {
   if (replay) return;
   beforeReplay = currentFixtureId;
-  // An answer for Live that is still on its way no longer finds the office open
+  // Nothing may be read while a recording plays. Live starts again on the way back
+  live.cancel();
   currentFixtureId = fixtureSelect.value = REPLAY_ID;
   officeEl.dataset.showing = 'replay';
   document.title = 'Simulated replay | Agent Office';

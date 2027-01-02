@@ -2,13 +2,14 @@
 
 ## T-018: Replay of a simulated review (code review)
 
-Next: Dot reviews the code. Then Yuvaraj decides about the merge.
+Next: Dot reviews the correction of the first code review (`reviews/dot/T-018-code-2dd47c0.md`, answered in the notes). Then Yuvaraj decides about the merge.
 
 - **See it**: `npm run replay`, or "Watch the replay" in the office.
 - **Read first**: [docs/plans/T-018-notes.md](docs/plans/T-018-notes.md) for what was built, evidence and limits. Do not edit the approved plan [docs/plans/T-018.md](docs/plans/T-018.md).
 - **The recording is fixed three times**: by the runner's rules, by `KNOWN_DIGEST` and by CI, which records it again. After a change to the demo, follow "Try it without any account" in [runner/README.md](runner/README.md).
 - **The live office's task rules stay out of the story** (`src/replay/story.ts`). They would name the wrong person and keep an outdated PR ready.
 - **`OfficeView.handoff`** is the folder in the room. Only the replay sets it.
+- **A Live refresh can be cancelled**: every read in `src/source/github.ts` takes its `run`. A new read must do the same.
 - **Separate follow-ups, not started**: the live office still shows an approved PR as ready after `main` moved, `doctor` on WSL, a signed-in pilot, a public demo, and a log entry before each agent start (before unattended paid runs).
 
 ---
