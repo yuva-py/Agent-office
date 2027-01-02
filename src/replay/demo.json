@@ -1,0 +1,558 @@
+{
+  "format": 1,
+  "simulated": true,
+  "events": [
+    {
+      "seq": 1,
+      "type": "run-started",
+      "run": "DEMO-1-run-1",
+      "job": {
+        "task": "DEMO-1",
+        "repo": "example/project",
+        "pr": null,
+        "planRevision": "p1",
+        "planBlob": "e3884e7839c996c8ce523881cadf5566fb4c83fb",
+        "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "startSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "branch": "task/DEMO-1-outdated-review",
+        "branchExists": false,
+        "doneWhen": "A new commit after a review shows a warning.",
+        "builder": "builder",
+        "reviewer": "astra",
+        "maxFixes": 2,
+        "simulated": true
+      },
+      "details": {
+        "title": "Warn about an outdated review",
+        "builder": {
+          "name": "Builder"
+        },
+        "reviewer": {
+          "name": "Reviewer"
+        }
+      }
+    },
+    {
+      "seq": 2,
+      "type": "step-started",
+      "step": {
+        "kind": "observe",
+        "op": "observe-1"
+      }
+    },
+    {
+      "seq": 3,
+      "type": "step-finished",
+      "op": "observe-1",
+      "result": {
+        "repo": "example/project",
+        "pr": null,
+        "planRevision": "p1",
+        "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "headSha": null,
+        "planBlob": "e3884e7839c996c8ce523881cadf5566fb4c83fb",
+        "verified": true,
+        "open": false,
+        "merged": false,
+        "mergeable": null,
+        "checks": "missing",
+        "cancelled": false,
+        "simulated": true,
+        "doneWhen": "A new commit after a review shows a warning.",
+        "branch": "task/DEMO-1-outdated-review",
+        "owner": "builder",
+        "stage": "building",
+        "blocker": null
+      }
+    },
+    {
+      "seq": 4,
+      "type": "step-started",
+      "step": {
+        "kind": "build",
+        "op": "build-1",
+        "round": 1,
+        "parentSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "feedback": []
+      }
+    },
+    {
+      "seq": 5,
+      "type": "step-finished",
+      "op": "build-1",
+      "result": {
+        "status": "completed",
+        "summary": "Added isOutdated.",
+        "changed": [
+          "src/outdated.js",
+          "test/outdated.test.js"
+        ],
+        "candidate": {
+          "headSha": "8c3c371ec3d973fa8e15783d5361da9b44d7c7ef",
+          "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd"
+        }
+      }
+    },
+    {
+      "seq": 6,
+      "type": "step-started",
+      "step": {
+        "kind": "check",
+        "op": "check-1",
+        "round": 1,
+        "headSha": "8c3c371ec3d973fa8e15783d5361da9b44d7c7ef"
+      }
+    },
+    {
+      "seq": 7,
+      "type": "step-finished",
+      "op": "check-1",
+      "result": {
+        "state": "pass",
+        "findings": [],
+        "isolated": true,
+        "ran": [
+          {
+            "name": "Unit tests",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 8,
+      "type": "step-started",
+      "step": {
+        "kind": "observe",
+        "op": "observe-2"
+      }
+    },
+    {
+      "seq": 9,
+      "type": "step-finished",
+      "op": "observe-2",
+      "result": {
+        "repo": "example/project",
+        "pr": null,
+        "planRevision": "p1",
+        "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "headSha": null,
+        "planBlob": "e3884e7839c996c8ce523881cadf5566fb4c83fb",
+        "verified": true,
+        "open": false,
+        "merged": false,
+        "mergeable": null,
+        "checks": "missing",
+        "cancelled": false,
+        "simulated": true,
+        "doneWhen": "A new commit after a review shows a warning.",
+        "branch": "task/DEMO-1-outdated-review",
+        "owner": "builder",
+        "stage": "building",
+        "blocker": null
+      }
+    },
+    {
+      "seq": 10,
+      "type": "step-started",
+      "step": {
+        "kind": "review",
+        "op": "review-1",
+        "round": 1,
+        "earlierFindings": [],
+        "binding": {
+          "repo": "example/project",
+          "pr": null,
+          "planRevision": "p1",
+          "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+          "headSha": "8c3c371ec3d973fa8e15783d5361da9b44d7c7ef"
+        }
+      }
+    },
+    {
+      "seq": 11,
+      "type": "step-finished",
+      "op": "review-1",
+      "result": {
+        "repo": "example/project",
+        "pr": null,
+        "planRevision": "p1",
+        "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "headSha": "8c3c371ec3d973fa8e15783d5361da9b44d7c7ef",
+        "verdict": "CHANGES",
+        "findings": [
+          "src/outdated.js:2: Two different commits can share their first seven characters. Compare the full SHAs, and test that case."
+        ],
+        "notes": ""
+      }
+    },
+    {
+      "seq": 12,
+      "type": "step-started",
+      "step": {
+        "kind": "observe",
+        "op": "observe-3"
+      }
+    },
+    {
+      "seq": 13,
+      "type": "step-finished",
+      "op": "observe-3",
+      "result": {
+        "repo": "example/project",
+        "pr": null,
+        "planRevision": "p1",
+        "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "headSha": null,
+        "planBlob": "e3884e7839c996c8ce523881cadf5566fb4c83fb",
+        "verified": true,
+        "open": false,
+        "merged": false,
+        "mergeable": null,
+        "checks": "missing",
+        "cancelled": false,
+        "simulated": true,
+        "doneWhen": "A new commit after a review shows a warning.",
+        "branch": "task/DEMO-1-outdated-review",
+        "owner": "builder",
+        "stage": "building",
+        "blocker": null
+      }
+    },
+    {
+      "seq": 14,
+      "type": "step-started",
+      "step": {
+        "kind": "build",
+        "op": "build-2",
+        "round": 2,
+        "parentSha": "8c3c371ec3d973fa8e15783d5361da9b44d7c7ef",
+        "feedback": [
+          "src/outdated.js:2: Two different commits can share their first seven characters. Compare the full SHAs, and test that case."
+        ]
+      }
+    },
+    {
+      "seq": 15,
+      "type": "step-finished",
+      "op": "build-2",
+      "result": {
+        "status": "completed",
+        "summary": "Compares full SHAs now.",
+        "changed": [
+          "src/outdated.js",
+          "test/outdated.test.js"
+        ],
+        "candidate": {
+          "headSha": "8e25995856fd61c53a6623ac97197a9526e306fd",
+          "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd"
+        }
+      }
+    },
+    {
+      "seq": 16,
+      "type": "step-started",
+      "step": {
+        "kind": "check",
+        "op": "check-2",
+        "round": 2,
+        "headSha": "8e25995856fd61c53a6623ac97197a9526e306fd"
+      }
+    },
+    {
+      "seq": 17,
+      "type": "step-finished",
+      "op": "check-2",
+      "result": {
+        "state": "pass",
+        "findings": [],
+        "isolated": true,
+        "ran": [
+          {
+            "name": "Unit tests",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 18,
+      "type": "step-started",
+      "step": {
+        "kind": "observe",
+        "op": "observe-4"
+      }
+    },
+    {
+      "seq": 19,
+      "type": "step-finished",
+      "op": "observe-4",
+      "result": {
+        "repo": "example/project",
+        "pr": null,
+        "planRevision": "p1",
+        "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "headSha": null,
+        "planBlob": "e3884e7839c996c8ce523881cadf5566fb4c83fb",
+        "verified": true,
+        "open": false,
+        "merged": false,
+        "mergeable": null,
+        "checks": "missing",
+        "cancelled": false,
+        "simulated": true,
+        "doneWhen": "A new commit after a review shows a warning.",
+        "branch": "task/DEMO-1-outdated-review",
+        "owner": "builder",
+        "stage": "building",
+        "blocker": null
+      }
+    },
+    {
+      "seq": 20,
+      "type": "step-started",
+      "step": {
+        "kind": "review",
+        "op": "review-2",
+        "round": 2,
+        "earlierFindings": [
+          "src/outdated.js:2: Two different commits can share their first seven characters. Compare the full SHAs, and test that case."
+        ],
+        "binding": {
+          "repo": "example/project",
+          "pr": null,
+          "planRevision": "p1",
+          "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+          "headSha": "8e25995856fd61c53a6623ac97197a9526e306fd"
+        }
+      }
+    },
+    {
+      "seq": 21,
+      "type": "step-finished",
+      "op": "review-2",
+      "result": {
+        "repo": "example/project",
+        "pr": null,
+        "planRevision": "p1",
+        "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "headSha": "8e25995856fd61c53a6623ac97197a9526e306fd",
+        "verdict": "APPROVED",
+        "findings": [],
+        "notes": "Full SHAs are compared and tested."
+      }
+    },
+    {
+      "seq": 22,
+      "type": "step-started",
+      "step": {
+        "kind": "observe",
+        "op": "observe-5"
+      }
+    },
+    {
+      "seq": 23,
+      "type": "step-finished",
+      "op": "observe-5",
+      "result": {
+        "repo": "example/project",
+        "pr": null,
+        "planRevision": "p1",
+        "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "headSha": null,
+        "planBlob": "e3884e7839c996c8ce523881cadf5566fb4c83fb",
+        "verified": true,
+        "open": false,
+        "merged": false,
+        "mergeable": null,
+        "checks": "missing",
+        "cancelled": false,
+        "simulated": true,
+        "doneWhen": "A new commit after a review shows a warning.",
+        "branch": "task/DEMO-1-outdated-review",
+        "owner": "builder",
+        "stage": "building",
+        "blocker": null
+      }
+    },
+    {
+      "seq": 24,
+      "type": "outcome",
+      "outcome": {
+        "status": "reviewed-locally",
+        "reason": "Reviewed here. No PR on the board has this commit yet",
+        "reviewedSha": "8e25995856fd61c53a6623ac97197a9526e306fd"
+      }
+    },
+    {
+      "seq": 25,
+      "type": "resumed",
+      "command": "verify"
+    },
+    {
+      "seq": 26,
+      "type": "step-started",
+      "step": {
+        "kind": "observe",
+        "op": "observe-6"
+      }
+    },
+    {
+      "seq": 27,
+      "type": "step-finished",
+      "op": "observe-6",
+      "result": {
+        "repo": "example/project",
+        "pr": 1,
+        "planRevision": "p1",
+        "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "headSha": "8e25995856fd61c53a6623ac97197a9526e306fd",
+        "planBlob": "e3884e7839c996c8ce523881cadf5566fb4c83fb",
+        "verified": true,
+        "open": true,
+        "merged": false,
+        "mergeable": true,
+        "checks": "pending",
+        "cancelled": false,
+        "simulated": true,
+        "doneWhen": "A new commit after a review shows a warning.",
+        "branch": "task/DEMO-1-outdated-review",
+        "owner": "builder",
+        "stage": "review",
+        "blocker": null
+      }
+    },
+    {
+      "seq": 28,
+      "type": "outcome",
+      "outcome": {
+        "status": "paused",
+        "reason": "The required checks on GitHub are pending",
+        "reviewedSha": "8e25995856fd61c53a6623ac97197a9526e306fd"
+      }
+    },
+    {
+      "seq": 29,
+      "type": "resumed",
+      "command": "verify"
+    },
+    {
+      "seq": 30,
+      "type": "step-started",
+      "step": {
+        "kind": "observe",
+        "op": "observe-7"
+      }
+    },
+    {
+      "seq": 31,
+      "type": "step-finished",
+      "op": "observe-7",
+      "result": {
+        "repo": "example/project",
+        "pr": 1,
+        "planRevision": "p1",
+        "baseSha": "e3d6694c71a21bd9865d5d7309de8377440253fd",
+        "headSha": "8e25995856fd61c53a6623ac97197a9526e306fd",
+        "planBlob": "e3884e7839c996c8ce523881cadf5566fb4c83fb",
+        "verified": true,
+        "open": true,
+        "merged": false,
+        "mergeable": true,
+        "checks": "pass",
+        "cancelled": false,
+        "simulated": true,
+        "doneWhen": "A new commit after a review shows a warning.",
+        "branch": "task/DEMO-1-outdated-review",
+        "owner": "builder",
+        "stage": "review",
+        "blocker": null
+      }
+    },
+    {
+      "seq": 32,
+      "type": "outcome",
+      "outcome": {
+        "status": "ready",
+        "reason": "PR #1 is at the reviewed commit and its required checks pass",
+        "reviewedSha": "8e25995856fd61c53a6623ac97197a9526e306fd",
+        "approvedSha": "8e25995856fd61c53a6623ac97197a9526e306fd"
+      }
+    },
+    {
+      "seq": 33,
+      "type": "resumed",
+      "command": "verify"
+    },
+    {
+      "seq": 34,
+      "type": "step-started",
+      "step": {
+        "kind": "observe",
+        "op": "observe-8"
+      }
+    },
+    {
+      "seq": 35,
+      "type": "step-finished",
+      "op": "observe-8",
+      "result": {
+        "repo": "example/project",
+        "pr": 1,
+        "planRevision": "p1",
+        "baseSha": "95ed5e98c0ef8e3db30c7ee69fbccc5f45ca6968",
+        "headSha": "8e25995856fd61c53a6623ac97197a9526e306fd",
+        "planBlob": "e3884e7839c996c8ce523881cadf5566fb4c83fb",
+        "verified": true,
+        "open": true,
+        "merged": false,
+        "mergeable": true,
+        "checks": "pass",
+        "cancelled": false,
+        "simulated": true,
+        "doneWhen": "A new commit after a review shows a warning.",
+        "branch": "task/DEMO-1-outdated-review",
+        "owner": "builder",
+        "stage": "review",
+        "blocker": null
+      }
+    },
+    {
+      "seq": 36,
+      "type": "outcome",
+      "outcome": {
+        "status": "blocked",
+        "reason": "The target branch moved from e3d6694 to 95ed5e9. Its changes need new checks and a new review",
+        "reviewedSha": "8e25995856fd61c53a6623ac97197a9526e306fd"
+      }
+    }
+  ],
+  "code": [
+    {
+      "sha": "8c3c371ec3d973fa8e15783d5361da9b44d7c7ef",
+      "files": [
+        {
+          "path": "src/outdated.js",
+          "text": "export const isOutdated = (reviewed, head) =>\n  reviewed.slice(0, 7) !== head.slice(0, 7);\n"
+        },
+        {
+          "path": "test/outdated.test.js",
+          "text": "import assert from 'node:assert/strict';\nimport test from 'node:test';\nimport { isOutdated } from '../src/outdated.js';\ntest('a new commit makes a review outdated', () => assert.ok(isOutdated('a'.repeat(40), 'b'.repeat(40))));\ntest('the same commit does not', () => assert.ok(!isOutdated('a'.repeat(40), 'a'.repeat(40))));\n"
+        }
+      ]
+    },
+    {
+      "sha": "8e25995856fd61c53a6623ac97197a9526e306fd",
+      "files": [
+        {
+          "path": "src/outdated.js",
+          "text": "export const isOutdated = (reviewed, head) => reviewed !== head;\n"
+        },
+        {
+          "path": "test/outdated.test.js",
+          "text": "import assert from 'node:assert/strict';\nimport test from 'node:test';\nimport { isOutdated } from '../src/outdated.js';\ntest('a new commit makes a review outdated', () => assert.ok(isOutdated('a'.repeat(40), 'b'.repeat(40))));\ntest('the same commit does not', () => assert.ok(!isOutdated('a'.repeat(40), 'a'.repeat(40))));\ntest('a shared prefix is not the same commit', () => assert.ok(isOutdated('1234567' + 'a'.repeat(33), '1234567' + 'b'.repeat(33))));\n"
+        }
+      ]
+    }
+  ]
+}

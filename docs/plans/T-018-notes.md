@@ -1,6 +1,51 @@
-# T-018 p1: rehearsal, findings and design
+# T-018: notes
 
-**Status: waiting for Dot's plan review. No product code exists.** The plan is [T-018.md](T-018.md). The mailbox draft for Yuvaraj is [mailbox-draft.md](mailbox-draft.md).
+**Status: built, waiting for Dot's code review.** The approved plan is [T-018.md](T-018.md), and its bytes must not change. The review of it is [T-018-p1.md](../../reviews/dot/T-018-p1.md). The mailbox draft for Yuvaraj is [mailbox-draft.md](mailbox-draft.md). Nothing in it is published.
+
+## What was built
+
+| Part | Where |
+| --- | --- |
+| Recorder with a list of allowed fields | `runner/sim/record.ts`, used by `demo --record <file>` |
+| The recording, 36 events and the code of both versions | `src/replay/demo.json` |
+| Loader | `src/replay/recording.ts` |
+| The nine steps, as data and without a page | `src/replay/story.ts` |
+| Play, Back, Next, Restart | `src/replay/player.ts` |
+| Page | `src/replay/replay.ts` and `exhibit.ts` |
+| Folder that carries the work from desk to desk | `src/room/folder.ts` |
+| Clouds and steam, in every office view | `src/room/ambience.ts` |
+| Local page | `replay.html`, opened by `npm run replay` |
+| Names for Dot's tests | `src/replay/acceptance.ts`, only re-exports |
+
+**What makes the recording trustworthy**
+
+1. The loader knows the format and every kind of event, and asks the runner's own `decide` what should come next at each of the 18 points where it decided.
+2. It then compares the SHA-256 of the whole recording with the value in the code. This is what catches rewritten prose and source, which no rule can judge. A digest inside the file is refused as an unknown field.
+3. CI records the demo again and compares the bytes. Changing the file and the value together therefore still fails.
+
+The demo has a fixed clock and fixed commit dates for this. Real runs and the other tests keep the real time.
+
+**What the page marks as worked out:** who acts next, on every step, and that "you" published the branch. The log only shows that the commit was on GitHub at the next look. The explanations are written for the page. The evidence below them is from the recording.
+
+## Evidence
+
+- **Red first:** Dot's file failed to load before any product code, while the 584 existing tests passed on the same commit. With an empty adapter and recording, all 10 cases failed for their own reason.
+- **Green:** see the pull request for the numbers of the final commit.
+- **Browser** (`tests/browser/replay.cjs`, Chromium): keyboard and visible focus, all nine steps under reduced motion with two identical pictures of the room 700 ms apart, 320, 390 and 768 pixels wide, room and text equal on each step, no request while it plays, and the way from Live into the replay while a read is still running.
+
+The script is not part of CI, because the project does not depend on Playwright.
+
+## Limits
+
+- The story is fixed to this one demo. A new recording with another course needs new steps and new words.
+- In the deployed office the replay needs a sign-in, as everything there does. A public demo is a separate decision.
+- The sign-in itself still checks the session when the browser tab comes back into view. That is older code outside the replay, and it does not depend on what is open.
+- The phrase "no test tried that" is from comparing the recorded test files. Nobody ran the new test against the old code.
+- Not tried on WSL or in a browser other than Chromium.
+
+# Before the build: rehearsal, findings and design
+
+Written for the plan review. It describes the state at that time.
 
 - **Reviewed snapshot used:** `26d12abb44bbf0e676a138f48093c49240a307c1` in a separate clean worktree. PR #7, `main` (`98e297bd6db02b66f53587e0f523e94266474dc0`) and the mailbox (`0b8ed9d2a91a6305f4c1b85046949f977ee6b959`) have not moved since Dot's review.
 - **Base for the implementation:** the commit on `main` that contains PR #7. It does not exist yet, so **T-018 cannot be built before Yuvaraj merges PR #7**. Dot can write the tests against `26d12abb` now.

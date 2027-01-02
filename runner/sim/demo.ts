@@ -1,14 +1,19 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Executor } from '../checks/sandbox';
 import { start, verify } from '../commands';
 import type { Office } from '../commands';
-import type { Outcome } from '../core/types';
+import type { Outcome, RunEvent } from '../core/types';
+import { PrivateRepository } from '../git/repository';
 import { trace } from '../report';
 import { listRuns, places } from '../store/home';
+import { readJournal } from '../store/journal';
 import { fakeAgent } from './fakeAgent';
 import { FakeHub } from './hub';
+
+// Invented, like everything here. A fixed clock makes every run give the same SHAs
+const START = Date.UTC(2027, 0, 1);
 
 const TASK = 'DEMO-1';
 const BRANCH = 'task/DEMO-1-outdated-review';
@@ -53,15 +58,22 @@ answer(line > 0
   : { headSha, verdict: 'APPROVED', notes: 'Full SHAs are compared and tested.', findings: [] });
 `;
 
+/** What a finished demo leaves behind, for whoever wants to keep some of it. */
+export interface DemoRun {
+  events: readonly RunEvent[];
+  git: PrivateRepository;
+}
+
 /** One whole review cycle with fake agents, on a made-up repository. */
 export async function runDemo(
   executor: Executor,
   log: (line: string) => void,
+  keep?: (run: DemoRun) => Promise<void>,
 ): Promise<Outcome[]> {
   const folder = await mkdtemp(join(tmpdir(), 'agent-office-demo-'));
   const say = (line: string) => log(line.startsWith('SIMULATED') ? line : `SIMULATED  ${line}`);
   try {
-    const hub = new FakeHub(folder);
+    const hub = new FakeHub(folder, undefined, new Date(START).toISOString());
     hub.commit('main', {
       'package.json': '{ "name": "demo", "type": "module" }\n',
       'README.md': '# Demo\n',
@@ -87,6 +99,7 @@ export async function runDemo(
         requiredChecks: ['Unit tests'],
       }),
     );
+    let seconds = 0;
     const office: Office = {
       home: join(folder, 'home'),
       adapters: [fakeAgent('builder', BUILDER), fakeAgent('reviewer', REVIEWER)],
@@ -97,6 +110,7 @@ export async function runDemo(
       obstacle: async () => null,
       confirm: async () => true,
       log: say,
+      now: () => new Date(START + 1000 * ++seconds),
     };
     const outcomes: Outcome[] = [];
     const step = async (title: string, work: () => Promise<Outcome>) => {
@@ -126,9 +140,10 @@ export async function runDemo(
 
     say('');
     say('--- The whole run, from its log');
-    const { journal } = places(office.home);
-    const events = (await readFile(journal(run), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    const { journal, repository } = places(office.home);
+    const events = readJournal(journal(run));
     for (const line of trace(events)) say(line);
+    await keep?.({ events, git: await PrivateRepository.open(repository(hub.repo), hub.path) });
     return outcomes;
   } finally {
     await rm(folder, { recursive: true, force: true });

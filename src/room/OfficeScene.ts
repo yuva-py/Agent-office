@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import type { DeskId } from '../state/types';
 import type { DeskView, LampColor, OfficeView } from '../state/view';
+import { Ambience } from './ambience';
+import { WorkFolder } from './folder';
 import { seatDesks } from './seats';
 import type { Seat } from './seats';
 
@@ -11,6 +13,8 @@ interface StationConfig {
   y: number;
   hitWidth: number;
   hitHeight: number;
+  /** Top and bottom of the selection frame, where the clickable area holds other things. */
+  frame?: [top: number, bottom: number];
   /** Where the short status bubble floats */
   bubbleX: number;
   bubbleY: number;
@@ -47,6 +51,7 @@ interface CharacterSprite {
   rightArm: Phaser.GameObjects.Rectangle;
   leftFoot: Phaser.GameObjects.Rectangle;
   rightFoot: Phaser.GameObjects.Rectangle;
+  eyelids: Phaser.GameObjects.Graphics;
   clipboard: Phaser.GameObjects.Rectangle | null;
   targetX: number;
   targetY: number;
@@ -62,6 +67,8 @@ interface StationVisual {
   lampGraphics: Phaser.GameObjects.Graphics | null;
   lampText: Phaser.GameObjects.Text | null;
   screenGlow: Phaser.GameObjects.Rectangle | null;
+  /** Lines of text that scroll while the person types. */
+  screenLines: Phaser.GameObjects.Graphics | null;
   quietText: Phaser.GameObjects.Text;
   nameText: Phaser.GameObjects.Text;
   bossBoardText: Phaser.GameObjects.Text | null;
@@ -165,6 +172,7 @@ const STATIONS: StationConfig[] = [
     y: 292,
     hitWidth: 226,
     hitHeight: 372,
+    frame: [142, 468],
     bubbleX: 742,
     bubbleY: 176,
     nameX: 742,
@@ -234,7 +242,8 @@ export interface OfficeSceneConfig {
   initialView: OfficeView;
   initialSelectedDesk: DeskId;
   reducedMotion: boolean;
-  onSelectDesk: (deskId: DeskId) => void;
+  /** Without it the room is a picture and nothing in it can be clicked. */
+  onSelectDesk?: (deskId: DeskId) => void;
 }
 
 export class OfficeScene extends Phaser.Scene {
@@ -242,7 +251,9 @@ export class OfficeScene extends Phaser.Scene {
   private seated: ReturnType<typeof seatDesks>;
   private selectedDeskId: DeskId;
   private reducedMotion: boolean;
-  private onSelectDesk: (deskId: DeskId) => void;
+  private onSelectDesk: OfficeSceneConfig['onSelectDesk'];
+  private folder!: WorkFolder;
+  private ambience!: Ambience;
   private stations = new Map<Seat, StationVisual>();
   private characters = new Map<Seat, CharacterSprite>();
   private lastCommitByDesk = new Map<DeskId, string>();
@@ -280,6 +291,9 @@ export class OfficeScene extends Phaser.Scene {
       const visual = this.createStationForeground(cfg);
       this.stations.set(cfg.seat, visual);
     }
+
+    this.folder = new WorkFolder(this);
+    this.ambience = new Ambience(this);
 
     // 4. Compact stale ribbon only shown when refresh failed
     this.staleRibbonBg = this.add
@@ -319,6 +333,8 @@ export class OfficeScene extends Phaser.Scene {
     const walkSpeed = 165; // px per second
     const typingCycle = Math.sin(this.animElapsed / 180);
     const walkCycle = Math.sin(this.animElapsed / 110);
+    this.ambience.draw(this.animElapsed);
+    this.folder.animate(this.animElapsed);
 
     for (const [seat, char] of this.characters) {
       if (char.typingBurstMs > 0) {
@@ -345,7 +361,10 @@ export class OfficeScene extends Phaser.Scene {
         char.leftFoot.y = 30;
         char.rightFoot.y = 30;
 
-        const activelyTyping = char.isTyping || char.typingBurstMs > 0;
+        // Nobody starts on a folder that has not arrived yet
+        const activelyTyping =
+          (char.isTyping && !this.folder.isOnItsWayTo(seat)) || char.typingBurstMs > 0;
+        this.drawScreenLines(seat, activelyTyping);
         if (activelyTyping) {
           // Typing animation at desk: alternating hands + subtle nod
           char.leftArm.y = 10 + (typingCycle > 0 ? -4 : 1);
@@ -356,15 +375,33 @@ export class OfficeScene extends Phaser.Scene {
             visual.screenGlow.alpha = 0.72 + 0.16 * ((typingCycle + 1) / 2);
           }
         } else {
-          char.leftArm.y = 10;
-          char.rightArm.y = 10;
-          char.bodyG.y = 0;
+          // Everyone breathes in their own rhythm
+          const breath = Math.sin(this.animElapsed / 620 + char.style.homeX) > 0.2 ? -1 : 0;
+          char.leftArm.y = 10 + breath;
+          char.rightArm.y = 10 + breath;
+          char.bodyG.y = breath;
         }
       }
+      char.eyelids.y = char.bodyG.y;
+      char.eyelids.setVisible((this.animElapsed + char.style.homeX * 17) % 4300 < 130);
 
       // Depth-sort character smoothly relative to desks
       char.container.setDepth(Math.round(char.container.y / 10));
       this.showBubbleOnlyWhenHome(seat, char);
+    }
+  }
+
+  private drawScreenLines(seat: Seat, typing: boolean): void {
+    const visual = this.stations.get(seat);
+    if (!visual?.screenLines) return;
+    visual.screenLines.clear();
+    if (!typing) return;
+    const { x, y } = visual.config;
+    const scrolled = Math.floor(this.animElapsed / 260);
+    visual.screenLines.fillStyle(0x0f172a, 0.75);
+    for (let row = 0; row < 4; row++) {
+      const width = 10 + (((scrolled + row) * 7) % 23);
+      visual.screenLines.fillRect(x - 18 + ((scrolled + row) % 3) * 3, y - 5 + row * 4, width, 2);
     }
   }
 
@@ -376,7 +413,9 @@ export class OfficeScene extends Phaser.Scene {
       Math.hypot(
         char.container.x - char.style.homeX,
         char.container.y - char.style.homeY,
-      ) <= 2 && this.seated[seat] !== undefined;
+      ) <= 2 &&
+      this.seated[seat] !== undefined &&
+      !this.folder.isOnItsWayTo(seat);
     visual.bubbleBg.setVisible(atHome);
     visual.bubbleText.setVisible(atHome);
   }
@@ -415,6 +454,8 @@ export class OfficeScene extends Phaser.Scene {
     this.reducedMotion = reduced;
     if (reduced && this.ready) {
       this.snapCharactersToFinalPoses();
+      this.folder.settle();
+      this.ambience.draw(this.animElapsed, true);
     }
   }
 
@@ -427,6 +468,8 @@ export class OfficeScene extends Phaser.Scene {
       char.leftFoot.y = 30;
       char.rightFoot.y = 30;
       char.bodyG.y = 0;
+      char.eyelids.setVisible(false);
+      this.drawScreenLines(seat, false);
       char.container.setDepth(Math.round(char.container.y / 10));
       this.showBubbleOnlyWhenHome(seat, char);
 
@@ -477,10 +520,6 @@ export class OfficeScene extends Phaser.Scene {
       g.fillStyle(0x475569, 1);
       g.fillRect(wx + 37, 13, 3, 32);
       g.fillRect(wx, 28, 76, 2);
-      // Subtle pixel cloud highlight
-      g.fillStyle(0xe0f2fe, 0.45);
-      g.fillRect(wx + 10, 19, 18, 5);
-      g.fillRect(wx + 48, 21, 14, 4);
     }
 
     // Small pixel wall plaque
@@ -673,6 +712,11 @@ export class OfficeScene extends Phaser.Scene {
       bodyG.fillRect(-19, -11, 10, 3);
     }
 
+    const eyelids = this.add.graphics().setVisible(false);
+    eyelids.fillStyle(style.skin, 1);
+    eyelids.fillRect(-9, -18, 5, 4);
+    eyelids.fillRect(4, -18, 5, 4);
+
     // Animated pixel arms (left & right)
     const leftArm = this.add.rectangle(-22, 10, 9, 18, style.shirt).setStrokeStyle(1, 0x0f172a);
     const rightArm = this.add.rectangle(22, 10, 9, 18, style.shirt).setStrokeStyle(1, 0x0f172a);
@@ -690,7 +734,7 @@ export class OfficeScene extends Phaser.Scene {
         .setVisible(false);
     }
 
-    container.add([leftFoot, rightFoot, bodyG, leftArm, rightArm]);
+    container.add([leftFoot, rightFoot, bodyG, eyelids, leftArm, rightArm]);
     if (clipboard) {
       container.add(clipboard);
     }
@@ -704,6 +748,7 @@ export class OfficeScene extends Phaser.Scene {
       rightArm,
       leftFoot,
       rightFoot,
+      eyelids,
       clipboard,
       targetX: style.homeX,
       targetY: style.homeY,
@@ -797,6 +842,11 @@ export class OfficeScene extends Phaser.Scene {
       art.fillRect(cfg.x - 62, cfg.y + 14, 9, 11);
     }
 
+    const screenLines =
+      screenGlow && cfg.seat !== 'boss-office'
+        ? this.add.graphics().setDepth(deskDepth + 2)
+        : null;
+
     // Nameplate below desk
     const nameBg = this.add
       .rectangle(cfg.nameX, cfg.nameY, 126, 22, 0x0f172a, 0.92)
@@ -860,17 +910,20 @@ export class OfficeScene extends Phaser.Scene {
     const selectionFrame = this.add.graphics().setDepth(42);
 
     // Clickable hit target
-    const hitZone = this.add
-      .rectangle(cfg.x, cfg.y, cfg.hitWidth, cfg.hitHeight, 0xffffff, 0)
-      .setDepth(44)
-      .setInteractive({ useHandCursor: true });
-    hitZone.on('pointerdown', () => {
-      const desk = this.seated[cfg.seat];
-      if (!desk) return;
-      this.selectedDeskId = desk.deskId;
-      this.updateSelectionFrames();
-      this.onSelectDesk(desk.deskId);
-    });
+    const select = this.onSelectDesk;
+    if (select) {
+      const hitZone = this.add
+        .rectangle(cfg.x, cfg.y, cfg.hitWidth, cfg.hitHeight, 0xffffff, 0)
+        .setDepth(44)
+        .setInteractive({ useHandCursor: true });
+      hitZone.on('pointerdown', () => {
+        const desk = this.seated[cfg.seat];
+        if (!desk) return;
+        this.selectedDeskId = desk.deskId;
+        this.updateSelectionFrames();
+        select(desk.deskId);
+      });
+    }
 
     return {
       config: cfg,
@@ -880,6 +933,7 @@ export class OfficeScene extends Phaser.Scene {
       lampGraphics,
       lampText,
       screenGlow,
+      screenLines,
       quietText,
       nameText,
       bossBoardText,
@@ -1032,6 +1086,7 @@ export class OfficeScene extends Phaser.Scene {
         deskView.roomBubble,
         deskView,
       );
+      visual.bubbleBg.setVisible(deskView.roomBubble !== '');
 
       // Update test lamp ONLY if this station has a test lamp AND tests exist
       if (
@@ -1094,7 +1149,8 @@ export class OfficeScene extends Phaser.Scene {
       // Meeting table review folders (one pixel folder per waiting task)
       if (visual.meetingFolders) {
         visual.meetingFolders.clear();
-        const count = view.stale ? 0 : Math.min(3, view.waitingForAstra.length);
+        // A folder on its way is drawn by itself
+        const count = view.stale || view.handoff ? 0 : Math.min(3, view.waitingForAstra.length);
         for (let i = 0; i < count; i++) {
           const fx = visual.config.x - 28 + i * 24;
           const fy = visual.config.y - 14;
@@ -1135,6 +1191,13 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
+    const { handoff } = view;
+    const folderSeat = [...this.stations.keys()].find(
+      (seat) => handoff && this.seated[seat]?.deskId === handoff.at,
+    );
+    const reading = view.desks.some(({ activity }) => activity === 'walking-to-review');
+    this.folder.show(handoff, folderSeat, reading, isInitial || this.reducedMotion);
+
     if (isInitial || this.reducedMotion) {
       this.snapCharactersToFinalPoses();
     }
@@ -1149,13 +1212,12 @@ export class OfficeScene extends Phaser.Scene {
       if (this.seated[seat]?.deskId === this.selectedDeskId) {
         const { x, y, hitWidth, hitHeight } = visual.config;
         const left = x - hitWidth / 2;
-        const top = y - hitHeight / 2;
+        const [top, bottom] = visual.config.frame ?? [y - hitHeight / 2, y + hitHeight / 2];
         const right = x + hitWidth / 2;
-        const bottom = y + hitHeight / 2;
         const c = 14;
 
         g.lineStyle(2, 0xfde047, 0.85);
-        g.strokeRoundedRect(left, top, hitWidth, hitHeight, 10);
+        g.strokeRoundedRect(left, top, hitWidth, bottom - top, 10);
 
         g.lineStyle(4, 0xffffff, 1);
         g.lineBetween(left - 2, top - 2, left - 2 + c, top - 2);

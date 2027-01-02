@@ -33,6 +33,8 @@ export class FakeHub {
   constructor(
     folder: string,
     readonly repo = 'example/project',
+    /** Dates every commit, so that the same files always give the same SHAs. */
+    private readonly date?: string,
   ) {
     this.path = join(folder, 'hub.git');
     if (!existsSync(this.path)) {
@@ -57,6 +59,7 @@ export class FakeHub {
         GIT_AUTHOR_EMAIL: identity.EMAIL,
         GIT_COMMITTER_NAME: identity.NAME,
         GIT_COMMITTER_EMAIL: identity.EMAIL,
+        ...(this.date && { GIT_AUTHOR_DATE: this.date, GIT_COMMITTER_DATE: this.date }),
         ...env,
       },
     }).trim();

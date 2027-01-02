@@ -11,6 +11,16 @@ npm run runner -- demo
 
 The demo uses fake agents and a made-up repository. Every line says `SIMULATED`. It needs bubblewrap (`sudo apt install bubblewrap`).
 
+`npm run replay` shows a recording of that demo in the pixel office, without an account. If no browser opens, go to http://localhost:5173/replay.html.
+
+After a change that alters what the demo does, record it again. CI compares the file with a fresh recording:
+
+```bash
+npm run runner -- demo --record src/replay/demo.json
+```
+
+Put the digest that it prints into `KNOWN_DIGEST` in `src/replay/recording.ts`. Never edit the recording by hand.
+
 ## Real runs
 
 > No real model has been used with this yet. Do a first real run only after Dot's code review.

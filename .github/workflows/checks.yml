@@ -27,8 +27,13 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npx vitest run src/ worker/ runner/
       - run: npm run build
-      - name: Show one simulated review cycle
-        run: npm run --silent runner -- demo
+      # The office plays this file, so it must be what the runner really does
+      - name: Record one simulated review cycle again
+        run: |
+          npm run --silent runner -- demo --record "$RUNNER_TEMP/demo.json"
+          cmp "$RUNNER_TEMP/demo.json" src/replay/demo.json
+      - name: Keep the local replay page out of the deployed office
+        run: test ! -e dist/replay.html
 
   acceptance:
     name: Acceptance tests

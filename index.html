@@ -55,6 +55,16 @@
     <main id="office" class="page-main" hidden>
       <div id="stale-banner" class="stale-banner" role="alert" hidden></div>
 
+      <section class="replay-offer" aria-labelledby="replay-offer-heading">
+        <div>
+          <h2 id="replay-offer-heading">
+            The tests passed. The reviewer still said no.
+          </h2>
+          <p>Watch a simulated review from the first idea to the merge decision.</p>
+        </div>
+        <button id="replay-open" type="button">Watch the replay</button>
+      </section>
+
       <section class="repo-picker" aria-labelledby="repo-heading">
         <h2 id="repo-heading">Your repositories</h2>
         <div class="controls">
@@ -137,6 +147,13 @@
             <tbody id="text-view-body"></tbody>
           </table>
         </div>
+      </section>
+
+      <section id="replay-section" class="replay-section" aria-label="Simulated replay">
+        <button id="replay-close" type="button" class="btn-secondary">
+          Back to the office
+        </button>
+        <div id="replay"></div>
       </section>
     </main>
 

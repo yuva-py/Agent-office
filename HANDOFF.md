@@ -1,8 +1,21 @@
 # HANDOFF — Agent Office
 
-## T-017: First local review runner (third code review)
+## T-018: Replay of a simulated review (code review)
 
-Next: Dot reviews the corrections on PR #7. The reviews are `reviews/dot/T-017-code-*.md`, and the answers are in the notes under "Dot's second code review" and the one before it. After that, Yuvaraj runs `doctor` in WSL and decides on a first real run.
+Next: Dot reviews the code. Then Yuvaraj decides about the merge.
+
+- **See it**: `npm run replay`, or "Watch the replay" in the office.
+- **Read first**: [docs/plans/T-018-notes.md](docs/plans/T-018-notes.md) for what was built, evidence and limits. Do not edit the approved plan [docs/plans/T-018.md](docs/plans/T-018.md).
+- **The recording is fixed three times**: by the runner's rules, by `KNOWN_DIGEST` and by CI, which records it again. After a change to the demo, follow "Try it without any account" in [runner/README.md](runner/README.md).
+- **The live office's task rules stay out of the story** (`src/replay/story.ts`). They would name the wrong person and keep an outdated PR ready.
+- **`OfficeView.handoff`** is the folder in the room. Only the replay sets it.
+- **Separate follow-ups, not started**: the live office still shows an approved PR as ready after `main` moved, `doctor` on WSL, a signed-in pilot, a public demo, and a log entry before each agent start (before unattended paid runs).
+
+---
+
+## Earlier: T-017 (First local review runner)
+
+Merged in PR #7. Next: Yuvaraj runs `doctor` in WSL and decides on a first real run.
 
 - **Read first**: [runner/README.md](runner/README.md) for use and structure, then "What was built" in [docs/plans/T-017-notes.md](docs/plans/T-017-notes.md) for evidence and limits. The approved plan is [docs/plans/T-017.md](docs/plans/T-017.md). Do not edit it, its exact bytes were approved.
 - **Branch**: `claude/busy-feynman-ihnw0n`, PR #7, with Dot's branch merged at `e78811e`.
