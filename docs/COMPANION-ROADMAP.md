@@ -18,16 +18,33 @@ A developer keeps working in Cursor, Claude Code, Antigravity, Copilot, Codex or
 
 **Demo scenario.** Two different commits share seven leading characters. An old check wrongly accepts the second. Show green existing tests, the review finding, a new regression test, the corrected comparison and the effect of a subsequent base change. T-018 only shows recorded events. Add the red-to-green claim only when the verifier actually runs it. Label reenactments, real model work and human actions separately.
 
+## Capability-aware task assignment
+
+These are project preferences. Confirm the actual selected model for each run. Start with manual assignment today. Build a recommendation preview with T-022 and enforce reassignment rules with T-024.
+
+| Builder | Scope |
+| --- | --- |
+| Claude Code Opus 5.6 | Own T-018 corrections, T-019A/B, T-020, enforcement for T-023, T-024 recovery and all sensitive execution, evidence, identity and permission boundaries. |
+| Antigravity Gemini 4 Carbon (High) | Own T-009 layout and later bounded watcher and dashboard features. Escalate trusted execution and access decisions to Opus 5.6. |
+| Antigravity Gemini 4 Neon | UI interactions, roster tools, comparisons and responsive views. |
+| Antigravity Opus 5.5 | Scoped refactors, integration helpers and test fixtures. |
+| Antigravity Sonnet 5.5 | Routine edits, onboarding, documentation and small unit tests. |
+
+Filter by owner restrictions, risk, capability, permissions and independence first. Rank eligible choices by complexity, context, comparable verified results, time and known quota or cost. Explain the recommendation and unknowns. Keep the user's override explicit and logged. Dot owns independent acceptance and exact-head review. Yuvaraj controls publication and merge.
+
+Acceptance cases include an unavailable preferred model, exhausted quota mid-step, missing usage data, a builder proposed as reviewer and a UI task expanding into trusted policy. Pause critical work on a safe checkpoint when possible. Never silently downgrade, repeat uncertain work or let a contributor approve their own change. Require explicit human authorization to change critical ownership.
+
 ## Build sequence and exit criteria
 
 | Order | Deliverable and lead | Exit test |
 | --- | --- | --- |
 | T-017 | Merged offline runner | PR #7 merged. Reconcile T-008 and T-017 history before relying on the board. WSL and a signed-in cycle remain unverified. |
 | T-018 | Claude builds the offline replay. Antigravity checks the experience. | Nine inert steps, reproducible sanitized recording, keyboard and reduced motion, honest ending after the base moves. Preserve the approved scope. |
+| T-009 parallel | Antigravity Carbon owns layout after its current investigation | Empty, single and large rosters fit without overlap. Every desk remains reachable. Preserve replay. |
 | T-019A | Claude fixes readiness consistency. Dot supplies independent cases. | For a tracked review, advancing main invalidates readiness with the candidate unchanged. Missing base evidence stays unknown. Separate historical approval from current eligibility. |
 | T-019B | Trusted check sources and first supervised live pilot | Exercise one bounded real change, ideally 019A if the machine and protocol are ready. Otherwise use 019B. A same-name check from another app cannot satisfy a configured source. Keep other repos configurable. |
 | T-020 | Claude builds proof of fix v1. Antigravity reproduces outcomes independently. | One JS/TS Vitest regression, two isolated snapshots, explicit claim receipt, stable pass/fail/inconclusive cases. No model required to reproduce the comparison. |
-| T-021 | Local watch and PR intake, incorporating T-009 to T-012 | An external editor commit appears without a plugin. Repeated observations stay one work item. Unknown authors remain unknown. Close/reopen, force-push and offline recovery are tested. |
+| T-021 | Local watch and PR intake, using T-009 and incorporating T-010 to T-012 | An external editor commit appears without a plugin. Repeated observations stay one work item. Unknown authors remain unknown. Close/reopen, force-push and offline recovery are tested. |
 | T-022 | Evidence view, independent review and human decisions | Walk from a watched commit to a receipt, send-back draft or managed reply, disagreement and precise GitHub handoff. Model calls obey budgets. Plain and technical views agree. |
 | T-023 | Keep This v1 | Pin a behavioural test and its approved baseline. A later violation blocks office readiness until fixed or explicitly re-approved. A file touch alone asks for comparison. |
 | T-024 | Portable checkpoints, welcome-back summary and open format v0 | A second eligible builder resumes from a verified checkpoint after a limit without replaying a completed operation. Show decisions, drift and the next action. |
