@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { start } from './commands';
+import type { Office } from './commands';
+import { fakeAgent } from './sim/fakeAgent';
+import { listRuns, lockHome } from './store/home';
+import { BRANCH, board, plan, reviewed, RUN, scene, TASK, verdictFile } from './testing/office';
+import type { Scene } from './testing/office';
+
+describe('what start refuses', () => {
+  const refused = async (s: Scene, reason: RegExp, office: Partial<Office> = {}) => {
+    await expect(start({ ...s.office, ...office }, s.runFile)).rejects.toThrow(reason);
+    expect(s.launches('builder')).toBe(0);
+    expect(listRuns(s.office.home)).toEqual([]);
+  };
+
+  it.each<[string, (s: Scene) => void, RegExp]>([
+    ['no plan verdict', (s) => s.hub.commit('office/mailbox', { [`reviews/astra/${TASK}/1.json`]: null }), /no PLAN_OK/],
+    ['another plan revision on the board', (s) => s.hub.commit('office/mailbox', { 'BOARD.md': board({ planRevision: 'p2' }) }), /the board names p2/],
+    ['a plan that names another revision', (s) => {
+      s.hub.commit('office/mailbox', { [`plans/${TASK}.md`]: plan('x', 'p9'), [`reviews/astra/${TASK}/1.json`]: null });
+      s.hub.commit('office/mailbox', verdictFile({ sequence: 2 }));
+    }, /does not say that it is revision p1/],
+    ['a task that is not on the board', (s) => s.hub.commit('office/mailbox', { 'BOARD.md': board({ id: 'T-999' }) }), /not on the board/],
+    ['a task of somebody else', (s) => s.hub.commit('office/mailbox', { 'BOARD.md': board({ owner: 'second-builder' }) }), /gives T-100 to/],
+    ['a branch without the newest main', (s) => {
+      s.hub.move(BRANCH, s.hub.tip('main')!);
+      s.hub.commit('main', { 'README.md': 'newer' });
+    }, /does not contain the newest main/],
+    ['an unreachable GitHub', (s) => { s.hub.offline = true; }, /could not be verified/],
+  ])('refuses %s', async (_, change, reason) => {
+    const s = scene();
+    change(s);
+    await refused(s, reason);
+  });
+
+  it('starts nothing for a cancelled task', async () => {
+    const s = scene();
+    s.hub.commit('office/mailbox', { 'BOARD.md': board({ stage: 'cancelled' }) });
+    expect((await start(s.office, s.runFile)).status).toBe('cancelled');
+    expect(s.launches('builder')).toBe(0);
+  });
+
+  it('needs a confirmation that names the limits', async () => {
+    let asked: readonly string[] = [];
+    await refused(scene(), /did not confirm/, {
+      confirm: async (lines) => {
+        asked = lines;
+        return false;
+      },
+    });
+    expect(asked.join('\n')).toMatch(/At most 3 build and 3 review sessions/);
+    expect(asked.join('\n')).toMatch(/WITHOUT A SANDBOX/);
+  });
+
+  it('needs proven isolation', () =>
+    refused(scene(), /never tried/, { obstacle: async () => 'The isolation was never tried.' }));
+
+  it('never mixes simulated agents with a real repository', () =>
+    refused(scene(), /Simulated agents cannot work/, { simulated: false }));
+
+  it('needs two providers', async () => {
+    const same = { ...fakeAgent('reviewer', ''), provider: 'simulated-builder' };
+    await refused(scene({ adapters: [fakeAgent('builder', ''), same] }), /different providers/);
+  });
+
+  it('refuses while another command works', async () => {
+    const s = scene();
+    const unlock = await lockHome(s.office.home);
+    await refused(s, /Another runner command/);
+    await unlock();
+  });
+
+  it('refuses a second run until it is asked for on purpose', async () => {
+    const s = await reviewed();
+    await expect(start(s.office, s.runFile)).rejects.toThrow('already has the run');
+    expect(s.launches('builder')).toBe(2);
+    await start(s.office, s.runFile, { newRun: true });
+    expect(listRuns(s.office.home).map(({ id }) => id)).toEqual([RUN, `${TASK}-run-2`]);
+  });
+});

@@ -1,6 +1,6 @@
-# T-017 p2: answers to Dot's review
+# T-017 p2: answers to Dot's review, and what was built
 
-**Status: waiting for Dot's verdict on p2. No runner code exists yet.** The plan itself is [T-017.md](T-017.md). Dot's review of p1 is [reviews/dot/T-017-p1.md](../../reviews/dot/T-017-p1.md).
+**Status: implemented offline after Dot's PLAN_OK for p2, waiting for Dot's code review. No model has been called.** See [what was built](#what-was-built). The plan itself is [T-017.md](T-017.md). Dot's review of p1 is [reviews/dot/T-017-p1.md](../../reviews/dot/T-017-p1.md).
 
 Dot's branch is merged at `2c348336643d6a150e940f1f5e7601ab666104ba`, so its commits keep their identity and the 50 tests are unchanged. All 50 fail only because the runner is missing. The other 287 tests pass.
 
@@ -98,3 +98,38 @@ A short throwaway cycle passes all 50 without these checks. I will test both mys
 
 1. The PR head is already different from `startSha` before the first build: nothing should be launched.
 2. The plan or `main` changes between the build and the review: no review should be spent.
+
+## What was built
+
+How to use it is in [runner/README.md](../../runner/README.md). Dot's 53 cases and the demo use the same decision function (`runner/core/decide.ts`) as real runs.
+
+| Evidence | Kind |
+| --- | --- |
+| 111 reviewer tests (53 for T-017), 229 earlier unit tests and 159 runner tests pass | Simulated agents, real processes, real Git |
+| `demo`: finding, fix, second review, simulated publication, `ready`, then `main` moves and it is blocked | Simulated agents and GitHub, real sandbox |
+| `doctor`: every boundary held with Claude Code 2.1.358, Codex 0.180.0 and bubblewrap 0.9.0. With Claude's `--restricted` removed and Codex on `--sandbox read-only`, it failed | Real programs, scripted model replies |
+| One whole cycle through both real programs (tried once, not in CI) | Real programs, scripted model replies |
+| `start` read this repository and refused, because T-017 is not on the board yet | Real GitHub, read only |
+| This repository's own tests and type check ran inside the sandbox | Real sandbox |
+
+- **Restart:** a finished run was cut after every event in its log and continued. No agent was started twice unless asked. An answer that was complete before the crash is used, and an agent that outlived the runner is waited for.
+- **Plan bytes, later verdicts, edited verdicts and a published objection** are covered in `runner/verify.test.ts`, as Dot asked.
+- **Processes:** Codex left nothing behind after a timeout, even from a detached command (tried once, not in CI).
+
+Choices within the plan:
+
+- If `main` moves, the runner does not merge it. Yuvaraj merges it into the branch and starts with `--review-first`. Part 2 left this open.
+- The builder has no shell, so it asks for deletions in its answer. They pass the same path rules.
+- A required check that GitHub does not report pauses `verify`, because it may still arrive.
+
+Limits:
+
+- **No real model and no real sign-in has been used.** How a real model behaves with these prompts, and what it costs, is unknown.
+- **WSL is untested.** `doctor` has to pass there first.
+- The builder is held by Claude Code's own rules, not by the operating system. The runner checks the result afterwards.
+- `doctor` cannot run fully in CI, because the two agent programs are not installed there. CI runs its sandbox part.
+- The sandbox sets no limit on memory or processor use.
+- Dependencies are installed from the trusted base outside the sandbox. Use `--ignore-scripts`.
+- Repositories with symlinks or submodules are refused.
+- With `--trust-without-sandbox`, a check can leave a detached process behind.
+- If the computer fails in the instant between starting an agent and recording its process number, the runner pauses but cannot tell whether that agent still runs.
